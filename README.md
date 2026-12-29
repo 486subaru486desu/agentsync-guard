@@ -69,10 +69,10 @@ Requires **Python 3.10+** and `git` (optional, required for Git history checks a
 
 ```bash
 # Quick install from GitHub with uv (recommended)
-uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.6.0
+uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.0
 
 # Or with pipx
-pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.6.0
+pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.0
 
 # Or editable install for development
 git clone https://github.com/486subaru486desu/agentsync-guard.git
@@ -111,6 +111,9 @@ agentsync-guard sync --dry-run
 # Run pre-sync privacy check and generate all enabled target files
 agentsync-guard sync
 
+# Auto-sync rules on save (with pre-sync privacy check)
+agentsync-guard watch
+
 # Read-only drift check (exit code 1 if any target is outdated, missing, or modified)
 agentsync-guard status
 agentsync-guard status --show-diff
@@ -148,10 +151,15 @@ agentsync-guard audit --staged
 agentsync-guard audit --all --write-baseline .agentsync-baseline.json
 agentsync-guard audit --all --baseline .agentsync-baseline.json --strict
 
-# Machine-readable JSON, SARIF 2.1.0, or offline HTML report
+# Machine-readable JSON, SARIF 2.1.0, offline HTML report, or SVG badge
 agentsync-guard audit --all --json
 agentsync-guard audit --all --sarif > agentsync-guard.sarif
 agentsync-guard audit --all --html report.html
+agentsync-guard audit --all --badge privacy-badge.svg
+
+# Preview and apply safe working-tree redaction for local paths & custom terms
+agentsync-guard sanitize --all -s old-handle
+agentsync-guard sanitize --all -s old-handle --apply
 
 # Generate copy-pasteable cleanup steps (and optionally patch .gitignore)
 agentsync-guard clean-plan --noreply-email "<id>+<username>@users.noreply.github.com"
@@ -204,7 +212,7 @@ Existing custom `pre-commit` hooks are never overwritten or deleted unless you p
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: 486subaru486desu/agentsync-guard@v0.6.0
+- uses: 486subaru486desu/agentsync-guard@v0.7.0
   with:
     mode: both        # audit | status | both
     args: --all --strict

@@ -13,6 +13,7 @@ from rich.table import Table
 
 from agentsync_guard import __version__
 from agentsync_guard.audit import load_sensitive_terms_file, run_audit, run_staged_audit
+from agentsync_guard.badge import write_badge_svg
 from agentsync_guard.baseline import load_baseline, write_baseline
 from agentsync_guard.clean_plan import build_clean_plan, fix_gitignore
 from agentsync_guard.config import (
@@ -36,9 +37,11 @@ from agentsync_guard.rules import (
     strip_managed_and_frontmatter,
     sync_rules,
 )
+from agentsync_guard.sanitize import sanitize_workspace
 from agentsync_guard.sarif import render_sarif_json
 from agentsync_guard.summary import append_markdown_summary
 from agentsync_guard.templates import RULE_TEMPLATES, build_config_yaml
+from agentsync_guard.watcher import watch_loop
 
 app = typer.Typer(
     name="agentsync-guard",
@@ -578,6 +581,10 @@ def audit(
             help="Append a Markdown summary table to GITHUB_STEP_SUMMARY when set.",
         ),
     ] = False,
+    badge_output: Annotated[
+        Path | None,
+        typer.Option("--badge", help="Write a flat SVG privacy status badge to this path."),
+    ] = None,
 ) -> None:
     """Scan rule files, staged diffs, git history, emails, paths, and .gitignore."""
     console = make_console()
@@ -630,6 +637,11 @@ def audit(
         write_html_report(report, html_output)
         if not as_json and not as_sarif:
             console.print(f"[green][OK][/green] HTML report written to {html_output}")
+
+    if badge_output is not None:
+        write_badge_svg(report, badge_output)
+        if not as_json and not as_sarif:
+            console.print(f"[green][OK][/green] SVG badge written to {badge_output}")
 
     if github_summary:
         summary_target = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
@@ -698,6 +710,145 @@ def doctor(
     render_doctor_report(report, as_json=as_json)
     if report.fail_count > 0 or (strict and report.warn_count > 0):
         raise typer.Exit(code=1)
+
+
+@app.command()
+def watch(
+    path: Annotated[
+        Path,
+        typer.Argument(help="Project directory containing agentsync.yaml."),
+    ] = Path("."),
+    config_file: Annotated[
+        Path | None,
+        typer.Option("--config", "-c", help="Path to agentsync.yaml."),
+    ] = None,
+    interval: Annotated[
+        float,
+        typer.Option("--interval", help="Polling interval in seconds."),
+    ] = 0.75,
+    no_audit: Annotated[
+        bool,
+        typer.Option("--no-audit", help="Skip pre-sync privacy checks during watch cycles."),
+    ] = False,
+    force: Annotated[
+        bool,
+        typer.Option("--force", "-f", help="Overwrite unmanaged or manually edited target files."),
+    ] = False,
+) -> None:
+    """Watch rule source files and auto-run privacy-gated sync when they change."""
+    console = make_console()
+    root = path.resolve()
+    try:
+        load_config(root, config_file, required=True)
+    except ConfigError as exc:
+        console.print(f"[bold red][ERROR][/bold red] {exc}")
+        raise typer.Exit(code=2) from exc
+
+    def _load() -> object:
+        return load_config(root, config_file, required=True)
+
+    def _on_change(cfg, changed_files: list[str]) -> None:
+        console.print(f"\n[cyan][CHANGE][/cyan] Detected edits in: {', '.join(changed_files)}")
+        if not no_audit:
+            report = run_audit(root, cfg, scan_all=False, scan_history=False)
+            if report.exceeds_threshold(cfg.audit.block_sync_on):
+                console.print(
+                    "[bold red][BLOCKED][/bold red] Privacy check stopped auto-sync. "
+                    "Fix the issues below and save again."
+                )
+                render_audit_report(report, as_json=False)
+                return
+        try:
+            results = sync_rules(root, cfg, force=force)
+        except ConfigError as exc:
+            console.print(f"[bold red][ERROR][/bold red] {exc}")
+            return
+        render_sync_results(results, show_diff=False)
+
+    console.print(
+        f"[green][WATCH][/green] Watching rules in {root} (interval {interval:.2f}s). "
+        "Press Ctrl+C to stop."
+    )
+    watch_loop(root, _load, _on_change, interval=interval)
+
+
+@app.command()
+def sanitize(
+    path: Annotated[
+        Path,
+        typer.Argument(help="Project directory to sanitize."),
+    ] = Path("."),
+    config_file: Annotated[
+        Path | None,
+        typer.Option("--config", "-c", help="Optional path to agentsync.yaml."),
+    ] = None,
+    scan_all: Annotated[
+        bool,
+        typer.Option("--all", help="Sanitize all repository text files, not just AI rule files."),
+    ] = False,
+    apply_changes: Annotated[
+        bool,
+        typer.Option("--apply", help="Write replacements to disk (defaults to dry-run preview)."),
+    ] = False,
+    sensitive: Annotated[
+        list[str] | None,
+        typer.Option("--sensitive", "-s", help="Custom sensitive term to redact. Repeatable."),
+    ] = None,
+    sensitive_file: Annotated[
+        Path | None,
+        typer.Option("--sensitive-file", help="Path to a local file of sensitive terms."),
+    ] = None,
+    user_placeholder: Annotated[
+        str,
+        typer.Option("--user-placeholder", help="Replacement for local home directory usernames."),
+    ] = "<user>",
+    replacement: Annotated[
+        str,
+        typer.Option("--replacement", help="Replacement string for custom sensitive terms."),
+    ] = "[REDACTED]",
+    no_paths: Annotated[
+        bool,
+        typer.Option("--no-paths", help="Do not replace local home directory paths."),
+    ] = False,
+) -> None:
+    """Preview (or apply) safe redaction of local paths and custom terms in working files."""
+    console = make_console()
+    root = path.resolve()
+    try:
+        config = load_config(root, config_file, required=False)
+        extra_terms: list[str] = list(sensitive or [])
+        if sensitive_file is not None:
+            extra_terms.extend(load_sensitive_terms_file(sensitive_file))
+    except ConfigError as exc:
+        console.print(f"[bold red][ERROR][/bold red] {exc}")
+        raise typer.Exit(code=2) from exc
+
+    results = sanitize_workspace(
+        root,
+        config,
+        scan_all=scan_all,
+        apply=apply_changes,
+        extra_sensitive_terms=extra_terms,
+        user_placeholder=user_placeholder,
+        term_replacement=replacement,
+        sanitize_paths=not no_paths,
+    )
+    if not results:
+        console.print("[green][OK][/green] Nothing to sanitize.")
+        return
+
+    from rich.syntax import Syntax
+
+    total = sum(item.replacements for item in results)
+    mode_tag = "[green][APPLIED][/green]" if apply_changes else "[cyan][DRY-RUN][/cyan]"
+    console.print(
+        f"{mode_tag} {total} replacement(s) across {len(results)} file(s)."
+    )
+    for item in results:
+        console.print(f"\n[bold]{item.path}[/bold] ({item.replacements} replacement(s)):")
+        console.print(Syntax(item.diff, "diff", word_wrap=True))
+    if not apply_changes:
+        console.print("\nRe-run with --apply to write these changes to disk.")
 
 
 @app.command("clean-plan")
