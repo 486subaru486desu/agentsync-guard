@@ -36,10 +36,10 @@
 
 ```bash
 # 使用 uv（推荐）
-uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.6.0
+uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.0
 
 # 或使用 pipx
-pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.6.0
+pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.0
 ```
 
 ## 快速上手
@@ -48,9 +48,10 @@ pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.6.0
 # 1. 初始化或从已有规则迁移
 agentsync-guard init --from AGENTS.md --all-presets
 
-# 2. 预览 diff 并同步（默认带前置隐私安检）
+# 2. 预览 diff、同步或开启保存即同步监听（默认带前置隐私安检）
 agentsync-guard sync --dry-run
 agentsync-guard sync
+agentsync-guard watch
 
 # 3. 如果在 Codex 里改了 AGENTS.md，一键反向拉回公共源再分发
 agentsync-guard pull codex --dry-run
@@ -69,8 +70,10 @@ agentsync-guard presets
 agentsync-guard mcp-audit
 agentsync-guard doctor --all
 
-# 7. 导出离线单文件 HTML 报告（自动适配深浅色）
+# 7. 导出离线单文件 HTML 报告或 SVG 隐私徽章，或干跑脱敏工作区路径与敏感词
 agentsync-guard audit --all --html report.html
+agentsync-guard audit --all --badge privacy-badge.svg
+agentsync-guard sanitize --all -s old-handle --apply
 ```
 
 ![agentsync-guard doctor dashboard](assets/doctor.svg)
@@ -95,7 +98,7 @@ agentsync-guard audit --all --html report.html
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: 486subaru486desu/agentsync-guard@v0.6.0
+- uses: 486subaru486desu/agentsync-guard@v0.7.0
   with:
     mode: both
     args: --all --strict

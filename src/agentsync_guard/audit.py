@@ -49,6 +49,7 @@ _COMMON_AI_RULE_FILES = (
 )
 
 _INLINE_IGNORE_MARKER = "agentsync-guard:ignore"
+_GUARDIGNORE_FILENAME = ".agentsync-guardignore"
 
 _DEFAULT_GITIGNORE_CHECKS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (".env", (".env", ".env.*", "*.env")),
@@ -174,6 +175,21 @@ _SECRET_RULES: tuple[_SecretRule, ...] = (
         pattern=re.compile(r"\bSG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\b"),
     ),
     _SecretRule(
+        name="jwt-token",
+        pattern=re.compile(
+            r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"
+        ),
+    ),
+    _SecretRule(
+        name="db-connection-string",
+        pattern=re.compile(
+            r"""(?i)\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis)"""
+            r"""\://(?:[^:@/\s"'`]*):([^@/\s"'`]{4,})@[^/\s"'`]+"""
+        ),
+        group=1,
+        is_generic=True,
+    ),
+    _SecretRule(
         name="private-key-header",
         pattern=re.compile(
             r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----"
@@ -208,9 +224,22 @@ def mask_value(value: str) -> str:
 
 def _looks_like_placeholder(value: str) -> bool:
     lowered = value.strip().lower()
-    if lowered in ("true", "false", "none", "null", "undefined", "redacted"):
+    if lowered in (
+        "true",
+        "false",
+        "none",
+        "null",
+        "undefined",
+        "redacted",
+        "password",
+        "passwd",
+        "pass",
+        "secret",
+    ):
         return True
     if lowered.startswith("$"):
+        return True
+    if lowered.startswith("{") and lowered.endswith("}"):
         return True
     return any(marker in lowered for marker in _PLACEHOLDER_MARKERS)
 
@@ -273,9 +302,23 @@ def _is_binary_file(path: Path) -> bool:
     return b"\x00" in chunk
 
 
+def _load_guardignore_patterns(root: Path) -> list[str]:
+    ignore_file = root / _GUARDIGNORE_FILENAME
+    if not ignore_file.is_file():
+        return []
+    patterns: list[str] = []
+    for raw in ignore_file.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        patterns.append(line)
+    return patterns
+
+
 def _collect_files_to_scan(root: Path, config: AppConfig, scan_all: bool) -> list[str]:
     candidates: set[str] = set()
     root_resolved = root.resolve()
+    ignore_patterns = [*config.audit.ignore_paths, *_load_guardignore_patterns(root_resolved)]
 
     if scan_all:
         if git_available() and is_git_repo(root):
@@ -323,7 +366,7 @@ def _collect_files_to_scan(root: Path, config: AppConfig, scan_all: bool) -> lis
 
     filtered: list[str] = []
     for rel_path in sorted(candidates):
-        if _matches_ignore(rel_path, config.audit.ignore_paths):
+        if _matches_ignore(rel_path, ignore_patterns):
             continue
         full_path = root / rel_path
         try:
@@ -696,7 +739,10 @@ def run_audit(
             )
 
         for added in iter_added_lines(root_resolved, max_commits=max_commits):
-            if _matches_ignore(added.file_path, config.audit.ignore_paths):
+            if _matches_ignore(
+                added.file_path,
+                [*config.audit.ignore_paths, *_load_guardignore_patterns(root_resolved)],
+            ):
                 continue
             skip_custom_for_file = config_rel is not None and added.file_path == config_rel
             loc_line = f":{added.line}" if added.line is not None else ""

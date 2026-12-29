@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-29
+
+### Added
+- `agentsync-guard watch`: dependency-free polling watcher that auto-runs privacy-gated rule syncing whenever `agentsync.yaml`, `.agents/rules.md`, `.agents/rules.d/*.md`, or `extra_file` overlays change.
+- `agentsync-guard sanitize`: dry-run-by-default working-tree sanitizer replacing local home usernames with `<user>` and custom sensitive terms with `[REDACTED]` (apply with `--apply`, respects `agentsync-guard:ignore` and never rewrites Git history).
+- `audit --badge privacy-badge.svg`: generates a shields.io-style flat SVG status badge (`PASS` / `WARN` / `FAIL`) for repository READMEs.
+- Detection rules for `jwt-token` and `db-connection-string` (redacts password while skipping common placeholders such as `password`, `pass`, `example`, and `${ENV_VAR}`).
+- Dedicated `.agentsync-guardignore` glob exclusion file support in `audit` and `sanitize`.
+
 ## [0.6.0] - 2026-12-29
 
 ### Added
