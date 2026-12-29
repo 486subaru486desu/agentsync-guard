@@ -20,7 +20,9 @@ from agentsync_guard.config import (
     parse_severity_or_none,
     resolve_safe_relative_path,
 )
+from agentsync_guard.doctor import render_doctor_report, run_doctor
 from agentsync_guard.hooks import HookError, hook_status, install_hook, uninstall_hook
+from agentsync_guard.html_report import write_html_report
 from agentsync_guard.mcp_audit import run_mcp_audit
 from agentsync_guard.models import Severity
 from agentsync_guard.reporter import make_console, render_audit_report, render_sync_results
@@ -31,7 +33,7 @@ from agentsync_guard.rules import (
     sync_rules,
 )
 from agentsync_guard.sarif import render_sarif_json
-from agentsync_guard.templates import DEFAULT_RULES_MD, build_config_yaml
+from agentsync_guard.templates import RULE_TEMPLATES, build_config_yaml
 
 app = typer.Typer(
     name="agentsync-guard",
@@ -112,12 +114,33 @@ def init(
             help="Import an existing rule file (e.g. AGENTS.md) as .agents/rules.md.",
         ),
     ] = None,
+    template: Annotated[
+        str,
+        typer.Option(
+            "--template",
+            "-T",
+            help=f"Starter rules template ({', '.join(RULE_TEMPLATES.keys())}).",
+        ),
+    ] = "default",
 ) -> None:
     """Create ``agentsync.yaml`` and starter (or imported) ``.agents/rules.md``."""
     console = make_console()
     root = path.resolve()
     if not root.exists():
         root.mkdir(parents=True, exist_ok=True)
+
+    template_key = template.strip().lower()
+    if template_key not in RULE_TEMPLATES:
+        console.print(
+            f"[bold red][ERROR][/bold red] Unknown template '{template}'. "
+            f"Available: {', '.join(RULE_TEMPLATES.keys())}."
+        )
+        raise typer.Exit(code=2)
+    if import_from is not None and template_key != "default":
+        console.print(
+            "[bold red][ERROR][/bold red] Choose either --from or --template, not both."
+        )
+        raise typer.Exit(code=2)
 
     selected_presets: list[str] | None = None
     if all_presets:
@@ -133,7 +156,7 @@ def init(
             raise typer.Exit(code=2)
         selected_presets = list(dict.fromkeys(normalized))
 
-    rules_content = DEFAULT_RULES_MD
+    rules_content = RULE_TEMPLATES[template_key]
     imported_label: str | None = None
     if import_from is not None:
         source_candidate = import_from if import_from.is_absolute() else root / import_from
@@ -511,6 +534,10 @@ def audit(
         bool,
         typer.Option("--sarif", help="Emit SARIF 2.1.0 JSON for GitHub Code Scanning."),
     ] = False,
+    html_output: Annotated[
+        Path | None,
+        typer.Option("--html", help="Export a self-contained offline HTML report to this path."),
+    ] = None,
 ) -> None:
     """Scan rule files, staged diffs, git history, emails, paths, and .gitignore."""
     console = make_console()
@@ -559,12 +586,72 @@ def audit(
             )
         return
 
+    if html_output is not None:
+        write_html_report(report, html_output)
+        if not as_json and not as_sarif:
+            console.print(f"[green][OK][/green] HTML report written to {html_output}")
+
     if as_sarif:
         sys.stdout.write(render_sarif_json(report))
     else:
         render_audit_report(report, as_json=as_json)
 
     if report.exceeds_threshold(threshold):
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def doctor(
+    path: Annotated[
+        Path,
+        typer.Argument(help="Project directory to inspect."),
+    ] = Path("."),
+    config_file: Annotated[
+        Path | None,
+        typer.Option("--config", "-c", help="Optional path to agentsync.yaml."),
+    ] = None,
+    scan_all: Annotated[
+        bool,
+        typer.Option("--all", help="Scan all repository text files in the privacy check."),
+    ] = False,
+    no_history: Annotated[
+        bool,
+        typer.Option("--no-history", help="Skip Git history scanning."),
+    ] = False,
+    max_commits: Annotated[
+        int | None,
+        typer.Option("--max-commits", help="Limit Git history scan to the most recent N commits."),
+    ] = None,
+    sensitive: Annotated[
+        list[str] | None,
+        typer.Option("--sensitive", "-s", help="Custom sensitive term to flag. Repeatable."),
+    ] = None,
+    strict: Annotated[
+        bool,
+        typer.Option("--strict", help="Exit with code 1 on warnings as well as failures."),
+    ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emit machine-readable JSON doctor report."),
+    ] = False,
+) -> None:
+    """Run a unified health check across git email, rule sync, hook, privacy, and MCP configs."""
+    console = make_console()
+    try:
+        report = run_doctor(
+            path.resolve(),
+            config_file=config_file,
+            scan_all=scan_all,
+            scan_history=not no_history,
+            max_commits=max_commits,
+            extra_sensitive_terms=list(sensitive or []),
+        )
+    except ConfigError as exc:
+        console.print(f"[bold red][ERROR][/bold red] {exc}")
+        raise typer.Exit(code=2) from exc
+
+    render_doctor_report(report, as_json=as_json)
+    if report.fail_count > 0 or (strict and report.warn_count > 0):
         raise typer.Exit(code=1)
 
 

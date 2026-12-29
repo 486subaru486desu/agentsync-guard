@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-29
+
+### Added
+- `agentsync-guard doctor` unified workspace health check summarizing Git commit email safety, rule target drift, pre-commit hook status, privacy audit findings, and local MCP config health (supports `--all`, `--no-history`, `--max-commits`, `--strict`, and `--json`).
+- Offline self-contained HTML report export via `audit --html report.html` with automatic dark/light theme support, severity filter buttons, strict XSS escaping, and redacted values.
+- Built-in rule starter templates via `init --template default | python | ts | fullstack` (explicitly mutually exclusive with `--from`).
+
+### Fixed
+- Hardened generated Git `pre-commit` hooks to check local `.venv` binaries and verify `import agentsync_guard` before invoking `python3`/`python`, preventing false commit failures on multi-Python machines.
+
 ## [0.4.0] - 2026-12-29
 
 ### Added

@@ -21,13 +21,14 @@
 
 | 命令 | 作用 |
 | :--- | :--- |
-| `init` | 初始化 `agentsync.yaml` 和 `.agents/rules.md`（支持 `--preset`、`--all-presets`、`--from` 导入已有规则） |
+| `init` | 初始化 `agentsync.yaml` 和 `.agents/rules.md`（支持 `--preset`、`--all-presets`、`--template python\|ts\|fullstack`、`--from`） |
 | `sync` / `pull` | 双向同步规则、检测手动修改冲突、`--dry-run` 预览 diff，并在同步/拉回前默认做隐私安检 |
 | `status` | 只读检查各目标文件状态（`IN-SYNC` / `OUTDATED` / `MISSING` / `UNMANAGED` / `MODIFIED`） |
-| `audit` | 扫描规则文件、暂存区（`--staged`）、`.gitignore`、已跟踪敏感文件与全量 Git 历史；支持 `--json`、`--sarif`、`--baseline` |
+| `audit` | 扫描规则文件、暂存区（`--staged`）、`.gitignore`、已跟踪敏感文件与全量 Git 历史；支持 `--json`、`--sarif`、`--html`、`--baseline` |
 | `clean-plan` | 生成可直接复制执行的安全清理步骤（备份、`git rm --cached`、`git filter-repo --mailmap`、`--fix-gitignore`） |
 | `hook` | 安全安装 / 卸载 / 查看 Git `pre-commit` 隐私拦截钩子（默认毫秒级 `--staged` 模式，绝不擅自覆盖已有钩子） |
 | `mcp-audit` | 校验项目内 MCP JSON 配置文件语法、可执行命令是否存在于 `PATH`、硬编码密钥与本机路径 |
+| `doctor` | 一键总览 Git 邮箱、规则漂移、pre-commit 钩子、隐私风险与 MCP 配置健康状态 |
 
 ## 安装
 
@@ -35,10 +36,10 @@
 
 ```bash
 # 使用 uv（推荐）
-uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.4.0
+uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.5.0
 
 # 或使用 pipx
-pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.4.0
+pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.5.0
 ```
 
 ## 快速上手
@@ -63,8 +64,12 @@ agentsync-guard clean-plan --fix-gitignore -o CLEANUP.md
 # 5. 安装 Git 提交前自动拦截钩子（默认只扫暂存区，极快）
 agentsync-guard hook install
 
-# 6. 校验项目里的 MCP 配置 JSON
+# 6. 校验项目里的 MCP 配置 JSON，或一键跑总览体检
 agentsync-guard mcp-audit
+agentsync-guard doctor --all
+
+# 7. 导出离线单文件 HTML 报告（自动适配深浅色）
+agentsync-guard audit --all --html report.html
 ```
 
 ## 模块化拆分与按工具条件段落
@@ -87,7 +92,7 @@ agentsync-guard mcp-audit
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: 486subaru486desu/agentsync-guard@v0.4.0
+- uses: 486subaru486desu/agentsync-guard@v0.5.0
   with:
     mode: both
     args: --all --strict
