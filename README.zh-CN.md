@@ -5,6 +5,7 @@
 在 **Codex**、**Gemini CLI**、**Claude Code**、**Cursor**、**GitHub Copilot**、**Windsurf**、**Cline**、**OpenCode**、**Roo Code** 与 **Aider** 之间双向同步 AI 编程规则——并内置**开源前隐私安检**与**本地 MCP 配置体检**。
 
 [![CI](https://github.com/486subaru486desu/agentsync-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/486subaru486desu/agentsync-guard/actions/workflows/ci.yml)
+[![privacy guard](assets/privacy-badge.svg)](https://github.com/486subaru486desu/agentsync-guard)
 [![Release](https://img.shields.io/github/v/release/486subaru486desu/agentsync-guard)](https://github.com/486subaru486desu/agentsync-guard/releases)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -36,10 +37,10 @@
 
 ```bash
 # 使用 uv（推荐）
-uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.0
+uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.1
 
 # 或使用 pipx
-pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.0
+pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.1
 ```
 
 ## 快速上手
@@ -98,7 +99,7 @@ agentsync-guard sanitize --all -s old-handle --apply
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: 486subaru486desu/agentsync-guard@v0.7.0
+- uses: 486subaru486desu/agentsync-guard@v0.7.1
   with:
     mode: both
     args: --all --strict
