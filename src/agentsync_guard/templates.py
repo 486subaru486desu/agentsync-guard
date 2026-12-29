@@ -1,4 +1,4 @@
-"""Default templates and config rendering helpers for ``agentsync-guard init``."""
+"""Default templates, built-in rule starters, and config rendering helpers."""
 
 from __future__ import annotations
 
@@ -22,6 +22,70 @@ your configured AI assistant rule files.
 - Prefer UTF-8 encoding and cross-platform path handling.
 """
 
+PYTHON_RULES_MD = """\
+# Shared AI Coding Rules (Python)
+
+## Code Style & Architecture
+- Target Python 3.10+ with `from __future__ import annotations` and clear type hints.
+- Keep modules focused; avoid circular imports and premature abstractions.
+- Use `pathlib.Path` and explicit `encoding="utf-8"` for file I/O.
+- Format and lint with `ruff`; keep changes scoped to the task.
+
+## Testing & Verification
+- Add or update `pytest` tests for every behavioral change.
+- Run `pytest` and `ruff check` before summarizing completion.
+- Construct synthetic test tokens dynamically so secret scanners never flag fixtures.
+
+## Security & Privacy
+- Never commit API keys, tokens, `.env` files, or local home paths.
+- Avoid `shell=True` in subprocess calls; pass argument lists safely.
+- Redact sensitive values before logging or returning error messages.
+"""
+
+TS_RULES_MD = """\
+# Shared AI Coding Rules (TypeScript)
+
+## Code Style & Architecture
+- Keep strict TypeScript typing; avoid `any` unless justified and narrowed immediately.
+- Match existing ESM/CommonJS module boundaries and package manager conventions.
+- Validate external input (HTTP payloads, env vars, CLI args) at boundaries.
+- Keep diffs focused; do not reformat unrelated files.
+
+## Testing & Verification
+- Run the project's typecheck, lint, and unit tests (e.g. `vitest` / `jest`) after edits.
+- Cover edge cases and error paths alongside the happy path.
+
+## Security & Privacy
+- Never commit secrets, `.env` files, or hardcoded credentials in source or tests.
+- Avoid unsafe HTML injection (`innerHTML` / unsanitized template strings).
+- Redact tokens and personal identifiers in logs.
+"""
+
+FULLSTACK_RULES_MD = """\
+# Shared AI Coding Rules (Full-Stack)
+
+## General Workflow
+- Read existing backend/frontend patterns before introducing new dependencies or layers.
+- Keep API contracts explicit and update both server handlers and client types together.
+- Make minimal, reviewable edits and verify affected tests, lint, and build steps.
+
+## Data, API & UI Safety
+- Validate and sanitize inputs on the server; treat client-side checks as UX only.
+- Never expose secrets or private tokens in client bundles, logs, or error responses.
+- Keep accessibility (keyboard focus, semantic labels) and error/empty states intact in UI changes.
+
+## Security & Privacy
+- Use environment variables for credentials and provide `.env.example` with placeholders only.
+- Never commit local user paths, private emails, or production dumps.
+"""
+
+RULE_TEMPLATES: dict[str, str] = {
+    "default": DEFAULT_RULES_MD,
+    "python": PYTHON_RULES_MD,
+    "ts": TS_RULES_MD,
+    "fullstack": FULLSTACK_RULES_MD,
+}
+
 
 def build_config_yaml(selected_presets: list[str] | None = None) -> str:
     """Render ``agentsync.yaml`` enabling ``selected_presets`` (or defaults)."""
@@ -41,7 +105,6 @@ def build_config_yaml(selected_presets: list[str] | None = None) -> str:
                 for fm_line in preset.frontmatter.splitlines():
                     target_lines.append(f"      {fm_line}")
         elif selected_presets is None:
-            # Show optional presets commented out for quick discovery.
             target_lines.append(f"  # {preset_name}:")
             target_lines.append("  #   enabled: true")
             target_lines.append(f"  #   path: {preset.path}")

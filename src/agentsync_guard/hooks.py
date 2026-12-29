@@ -53,12 +53,16 @@ set -e
 
 if command -v agentsync-guard >/dev/null 2>&1; then
   agentsync-guard audit{flag_str}
-elif command -v python3 >/dev/null 2>&1; then
+elif [ -x ".venv/Scripts/agentsync-guard.exe" ]; then
+  ".venv/Scripts/agentsync-guard.exe" audit{flag_str}
+elif [ -x ".venv/bin/agentsync-guard" ]; then
+  ".venv/bin/agentsync-guard" audit{flag_str}
+elif command -v python3 >/dev/null 2>&1 && python3 -c "import agentsync_guard" >/dev/null 2>&1; then
   python3 -m agentsync_guard audit{flag_str}
-elif command -v python >/dev/null 2>&1; then
+elif command -v python >/dev/null 2>&1 && python -c "import agentsync_guard" >/dev/null 2>&1; then
   python -m agentsync_guard audit{flag_str}
 else
-  echo "[agentsync-guard] CLI not found in PATH. Skipping pre-commit audit." >&2
+  echo "[agentsync-guard] CLI not found in current environment. Skipping pre-commit audit." >&2
   exit 0
 fi
 """

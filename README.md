@@ -22,13 +22,14 @@ Developers who switch between AI coding tools end up maintaining near-identical 
 
 `agentsync-guard` solves both problems in one lightweight, cross-platform CLI:
 
-1. **`init`** — Create `agentsync.yaml` and `.agents/rules.md` (supports `--preset`, `--all-presets`, and `--from`).
+1. **`init`** — Create `agentsync.yaml` and `.agents/rules.md` (supports `--preset`, `--all-presets`, `--template python|ts|fullstack`, and `--from`).
 2. **`sync` / `pull`** — Bidirectional rule sync across AI tools with conflict detection, `--dry-run` diffs, and pre-sync/pre-pull privacy gates.
 3. **`status`** — Read-only drift check across generated targets (`IN-SYNC`, `OUTDATED`, `MISSING`, `UNMANAGED`, `MODIFIED`).
-4. **`audit`** — Scan rule files, staged diffs (`--staged`), `.gitignore`, tracked sensitive filenames, and Git history. Supports `--json`, `--sarif`, and `--baseline`.
+4. **`audit`** — Scan rule files, staged diffs (`--staged`), `.gitignore`, tracked sensitive filenames, and Git history. Supports `--json`, `--sarif`, `--html`, and `--baseline`.
 5. **`clean-plan`** — Generate safe, copy-pasteable cleanup commands (backup, mailmap, `git filter-repo`, `--fix-gitignore`) without rewriting history automatically.
 6. **`hook`** — Install, inspect, or remove a managed Git `pre-commit` hook (defaults to fast `--staged` mode).
 7. **`mcp-audit`** — Validate project MCP JSON configs for syntax errors, missing binaries on `PATH`, hardcoded secrets, and local paths.
+8. **`doctor`** — One-command workspace health dashboard across Git email, rule sync, hook status, privacy audit, and MCP configs.
 
 ## Built-in Presets
 
@@ -68,10 +69,10 @@ Requires **Python 3.10+** and `git` (optional, required for Git history checks a
 
 ```bash
 # Quick install from GitHub with uv (recommended)
-uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.4.0
+uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.5.0
 
 # Or with pipx
-pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.4.0
+pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.5.0
 
 # Or editable install for development
 git clone https://github.com/486subaru486desu/agentsync-guard.git
@@ -92,6 +93,9 @@ agentsync-guard init
 
 # Enable all built-in presets including Copilot, Windsurf, and Cursor .mdc
 agentsync-guard init --all-presets
+
+# Pick a starter rule template (default | python | ts | fullstack)
+agentsync-guard init --template python
 
 # Migrate an existing AGENTS.md into .agents/rules.md
 agentsync-guard init --from AGENTS.md --preset codex --preset gemini --preset copilot
@@ -143,9 +147,10 @@ agentsync-guard audit --staged
 agentsync-guard audit --all --write-baseline .agentsync-baseline.json
 agentsync-guard audit --all --baseline .agentsync-baseline.json --strict
 
-# Machine-readable JSON or SARIF 2.1.0 for GitHub Code Scanning
+# Machine-readable JSON, SARIF 2.1.0, or offline HTML report
 agentsync-guard audit --all --json
 agentsync-guard audit --all --sarif > agentsync-guard.sarif
+agentsync-guard audit --all --html report.html
 
 # Generate copy-pasteable cleanup steps (and optionally patch .gitignore)
 agentsync-guard clean-plan --noreply-email "<id>+<username>@users.noreply.github.com"
@@ -168,6 +173,14 @@ agentsync-guard hook uninstall
 agentsync-guard mcp-audit
 agentsync-guard mcp-audit --file .cursor/mcp.json --strict
 agentsync-guard mcp-audit --json
+
+### 6. Run the unified workspace doctor
+
+```bash
+agentsync-guard doctor
+agentsync-guard doctor --all --strict
+agentsync-guard doctor --json
+```
 ```
 ```
 
@@ -188,7 +201,7 @@ Existing custom `pre-commit` hooks are never overwritten or deleted unless you p
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: 486subaru486desu/agentsync-guard@v0.4.0
+- uses: 486subaru486desu/agentsync-guard@v0.5.0
   with:
     mode: both        # audit | status | both
     args: --all --strict

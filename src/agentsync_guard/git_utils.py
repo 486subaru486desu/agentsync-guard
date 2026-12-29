@@ -113,6 +113,15 @@ def get_hooks_dir(root: Path) -> Path | None:
     return candidate if candidate.is_absolute() else (root / candidate).resolve()
 
 
+def get_git_config_value(root: Path, key: str) -> str | None:
+    """Read a Git configuration value (e.g. ``user.email``) without modifying anything."""
+    proc = _run_git(root, ["config", "--get", key])
+    if proc is None or proc.returncode != 0:
+        return None
+    value = proc.stdout.strip()
+    return value if value else None
+
+
 def list_tracked_files(root: Path) -> list[str]:
     """Return tracked file paths relative to ``root`` using forward slashes."""
     proc = _run_git(root, ["ls-files", "-z"])
