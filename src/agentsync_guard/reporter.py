@@ -117,9 +117,14 @@ def render_sync_results(
     status_style = {
         "created": "green",
         "updated": "green",
+        "in-sync": "green",
         "unchanged": "dim",
         "skipped": "dim",
         "dry-run": "cyan",
+        "outdated": "yellow",
+        "missing": "yellow",
+        "unmanaged": "bold red",
+        "modified": "bold red",
         "conflict": "bold red",
     }
 

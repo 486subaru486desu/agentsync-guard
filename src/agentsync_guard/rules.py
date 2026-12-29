@@ -1,4 +1,4 @@
-"""Rule rendering, managed-file conflict detection, diffing, and syncing."""
+"""Rule rendering, frontmatter handling, drift detection, diffing, and syncing."""
 
 from __future__ import annotations
 
@@ -15,8 +15,10 @@ from agentsync_guard.config import (
 )
 from agentsync_guard.models import SyncResult
 
+_FRONTMATTER_RE = re.compile(r"^---\n.*?\n---\n+", re.DOTALL)
 _MANAGED_HEADER_RE = re.compile(
-    r"^(?:<!--\s*agentsync-guard:managed\b(?P<html_attrs>[^>]*)-->|#\s*agentsync-guard:managed\b(?P<hash_attrs>.*))\n?"
+    r"^(?:<!--\s*agentsync-guard:managed\b(?P<html_attrs>[^>]*)-->"
+    r"|#\s*agentsync-guard:managed\b(?P<hash_attrs>.*))\n?"
 )
 _SHA_ATTR_RE = re.compile(r'sha256="([0-9a-fA-F]{12,64})"')
 
@@ -32,19 +34,38 @@ def compute_content_hash(body: str) -> str:
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:12]
 
 
+def _split_frontmatter(normalized_text: str) -> tuple[str, str]:
+    """Split optional leading YAML frontmatter from body text."""
+    match = _FRONTMATTER_RE.match(normalized_text)
+    if not match:
+        return "", normalized_text
+    return match.group(0), normalized_text[match.end() :]
+
+
 def _extract_managed_header(content: str) -> tuple[str | None, str] | None:
     """Return ``(recorded_sha256, body_without_header)`` if managed, else ``None``."""
     normalized = normalize_newlines(content)
-    match = _MANAGED_HEADER_RE.match(normalized)
+    _, after_fm = _split_frontmatter(normalized)
+    match = _MANAGED_HEADER_RE.match(after_fm)
     if not match:
         return None
     attrs = match.group("html_attrs") or match.group("hash_attrs") or ""
     sha_match = _SHA_ATTR_RE.search(attrs)
     recorded_sha = sha_match.group(1).lower() if sha_match else None
-    rest = normalized[match.end() :]
+    rest = after_fm[match.end() :]
     if rest.startswith("\n"):
         rest = rest[1:]
     return recorded_sha, rest
+
+
+def strip_managed_and_frontmatter(content: str) -> str:
+    """Strip leading YAML frontmatter and managed markers when importing an existing file."""
+    normalized = normalize_newlines(content)
+    _, after_fm = _split_frontmatter(normalized)
+    match = _MANAGED_HEADER_RE.match(after_fm)
+    if match:
+        after_fm = after_fm[match.end() :]
+    return after_fm.lstrip("\n").rstrip() + "\n"
 
 
 def build_managed_header(source_rel: str, target_name: str, body_hash: str) -> str:
@@ -86,7 +107,12 @@ def render_target_content(
     body = "\n\n---\n\n".join(sections) + "\n"
     body_hash = compute_content_hash(body)
     header = build_managed_header(source_rel, target.name, body_hash)
-    return f"{header}\n{body}"
+
+    fm_prefix = ""
+    if target.frontmatter:
+        fm_body = normalize_newlines(target.frontmatter).strip()
+        fm_prefix = f"---\n{fm_body}\n---\n\n"
+    return f"{fm_prefix}{header}\n{body}"
 
 
 def make_unified_diff(old_text: str, new_text: str, display_path: str) -> str:
@@ -103,6 +129,107 @@ def make_unified_diff(old_text: str, new_text: str, display_path: str) -> str:
     return "".join(diff)
 
 
+def _select_targets(config: AppConfig, only_targets: list[str] | None) -> set[str] | None:
+    if not only_targets:
+        return None
+    selected = {item.strip().lower() for item in only_targets}
+    known = {item.name.lower() for item in config.targets}
+    unknown = sorted(selected - known)
+    if unknown:
+        raise ConfigError(
+            f"Unknown target(s): {', '.join(unknown)}. "
+            f"Configured targets: {', '.join(item.name for item in config.targets)}"
+        )
+    return selected
+
+
+def _load_source_body(root: Path, config: AppConfig) -> str:
+    source_path = resolve_safe_relative_path(root, config.source, "source")
+    if not source_path.is_file():
+        raise ConfigError(
+            f"Source rules file not found: {source_path}. Run `agentsync-guard init` first."
+        )
+    return source_path.read_text(encoding="utf-8-sig")
+
+
+def _classify_target_state(existing_norm: str, rendered: str) -> str:
+    """Return one of: ``in-sync``, ``outdated``, ``unmanaged``, ``modified``."""
+    if existing_norm == rendered:
+        return "in-sync"
+    managed = _extract_managed_header(existing_norm)
+    if managed is None:
+        return "unmanaged"
+    recorded_sha, existing_body = managed
+    actual_sha = compute_content_hash(existing_body)
+    if recorded_sha is not None and actual_sha != recorded_sha:
+        return "modified"
+    return "outdated"
+
+
+def inspect_status(
+    root: Path,
+    config: AppConfig,
+    *,
+    only_targets: list[str] | None = None,
+) -> list[SyncResult]:
+    """Read-only status check for every configured rule target."""
+    source_body = _load_source_body(root, config)
+    selected = _select_targets(config, only_targets)
+    results: list[SyncResult] = []
+
+    for target in config.targets:
+        display_path = target.path.replace("\\", "/")
+        if selected is not None and target.name.lower() not in selected:
+            continue
+        if not target.enabled and selected is None:
+            results.append(
+                SyncResult(
+                    name=target.name,
+                    path=display_path,
+                    status="skipped",
+                    message="Disabled in configuration.",
+                )
+            )
+            continue
+
+        target_path = resolve_safe_relative_path(root, target.path, f"targets.{target.name}.path")
+        rendered = render_target_content(root, config.source, source_body, target)
+        if not target_path.exists():
+            results.append(
+                SyncResult(
+                    name=target.name,
+                    path=display_path,
+                    status="missing",
+                    message="Target file does not exist yet. Run `agentsync-guard sync`.",
+                )
+            )
+            continue
+
+        existing_norm = normalize_newlines(target_path.read_text(encoding="utf-8-sig"))
+        state = _classify_target_state(existing_norm, rendered)
+        messages = {
+            "in-sync": "Up to date with source rules.",
+            "outdated": "Source rules changed. Run `agentsync-guard sync`.",
+            "unmanaged": "Existing file is not managed by agentsync-guard.",
+            "modified": "Managed file was edited outside agentsync-guard.",
+        }
+        diff = (
+            ""
+            if state == "in-sync"
+            else make_unified_diff(existing_norm, rendered, display_path)
+        )
+        results.append(
+            SyncResult(
+                name=target.name,
+                path=display_path,
+                status=state,
+                diff=diff,
+                message=messages[state],
+            )
+        )
+    return results
+
+
 def sync_rules(
     root: Path,
     config: AppConfig,
@@ -116,32 +243,19 @@ def sync_rules(
     Detects unmanaged existing files and manual edits to managed files unless
     ``force=True``.
     """
-    source_path = resolve_safe_relative_path(root, config.source, "source")
-    if not source_path.is_file():
-        raise ConfigError(
-            f"Source rules file not found: {source_path}. Run `agentsync-guard init` first."
-        )
-
-    source_body = source_path.read_text(encoding="utf-8-sig")
-    selected = {item.strip().lower() for item in only_targets} if only_targets else None
-    if selected is not None:
-        known = {item.name.lower() for item in config.targets}
-        unknown = sorted(selected - known)
-        if unknown:
-            raise ConfigError(
-                f"Unknown target(s): {', '.join(unknown)}. "
-                f"Configured targets: {', '.join(item.name for item in config.targets)}"
-            )
+    source_body = _load_source_body(root, config)
+    selected = _select_targets(config, only_targets)
 
     results: list[SyncResult] = []
     for target in config.targets:
+        display_path = target.path.replace("\\", "/")
         if selected is not None and target.name.lower() not in selected:
             continue
         if not target.enabled and selected is None:
             results.append(
                 SyncResult(
                     name=target.name,
-                    path=target.path.replace("\\", "/"),
+                    path=display_path,
                     status="skipped",
                     message="Disabled in configuration.",
                 )
@@ -149,7 +263,6 @@ def sync_rules(
             continue
 
         target_path = resolve_safe_relative_path(root, target.path, f"targets.{target.name}.path")
-        display_path = target.path.replace("\\", "/")
         rendered = render_target_content(root, config.source, source_body, target)
 
         if not target_path.exists():
@@ -179,10 +292,10 @@ def sync_rules(
                 )
             continue
 
-        existing_raw = target_path.read_text(encoding="utf-8-sig")
-        existing_norm = normalize_newlines(existing_raw)
+        existing_norm = normalize_newlines(target_path.read_text(encoding="utf-8-sig"))
+        state = _classify_target_state(existing_norm, rendered)
 
-        if existing_norm == rendered:
+        if state == "in-sync":
             results.append(
                 SyncResult(
                     name=target.name,
@@ -193,40 +306,26 @@ def sync_rules(
             )
             continue
 
-        managed = _extract_managed_header(existing_norm)
         diff = make_unified_diff(existing_norm, rendered, display_path)
 
-        if not force:
-            if managed is None:
-                results.append(
-                    SyncResult(
-                        name=target.name,
-                        path=display_path,
-                        status="conflict",
-                        diff=diff,
-                        message=(
-                            "Existing file is not managed by agentsync-guard. "
-                            "Review diff and pass --force to overwrite."
-                        ),
-                    )
+        if not force and state in ("unmanaged", "modified"):
+            conflict_msg = (
+                "Existing file is not managed by agentsync-guard. "
+                "Review diff and pass --force to overwrite."
+                if state == "unmanaged"
+                else "Managed file was modified outside agentsync-guard. "
+                "Move edits into the source file or pass --force to overwrite."
+            )
+            results.append(
+                SyncResult(
+                    name=target.name,
+                    path=display_path,
+                    status="conflict",
+                    diff=diff,
+                    message=conflict_msg,
                 )
-                continue
-            recorded_sha, existing_body = managed
-            actual_sha = compute_content_hash(existing_body)
-            if recorded_sha is not None and actual_sha != recorded_sha:
-                results.append(
-                    SyncResult(
-                        name=target.name,
-                        path=display_path,
-                        status="conflict",
-                        diff=diff,
-                        message=(
-                            "Managed file was modified outside agentsync-guard. "
-                            "Move edits into the source file or pass --force to overwrite."
-                        ),
-                    )
-                )
-                continue
+            )
+            continue
 
         if dry_run:
             results.append(

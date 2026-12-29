@@ -1,14 +1,17 @@
 # agentsync-guard
 
-Sync AI coding assistant rules across **Codex**, **Gemini CLI**, **Claude Code**, and **Cursor** — with a built-in privacy auditor that checks your rule files, `.gitignore`, and full Git history before you sync or publish.
+Sync AI coding assistant rules across **Codex**, **Gemini CLI**, **Claude Code**, **Cursor**, **GitHub Copilot**, and **Windsurf** — with a built-in privacy auditor that checks your rule files, `.gitignore`, and full Git history before you sync or publish.
 
 [![CI](https://github.com/486subaru486desu/agentsync-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/486subaru486desu/agentsync-guard/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/486subaru486desu/agentsync-guard)](https://github.com/486subaru486desu/agentsync-guard/releases)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
+![agentsync-guard terminal demo](assets/demo.svg)
+
 ## Why `agentsync-guard`?
 
-Developers who switch between AI coding tools end up maintaining near-identical rule files (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, `.cursorrules`). Worse, publishing or syncing a repository can accidentally expose:
+Developers who switch between AI coding tools end up maintaining near-identical rule files (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md`, `.windsurfrules`). Worse, publishing or syncing a repository can accidentally expose:
 
 - API keys, tokens, or private key headers (including secrets deleted in later commits)
 - Non-noreply Author / Committer email addresses buried in Git history
@@ -17,65 +20,71 @@ Developers who switch between AI coding tools end up maintaining near-identical 
 
 `agentsync-guard` solves both problems in one lightweight, cross-platform CLI:
 
-1. **`init`** — Create a single source of truth (`agentsync.yaml` + `.agents/rules.md`).
-2. **`sync`** — Render rules into `AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, and `.cursorrules` with conflict detection, `--dry-run` diffs, and a **pre-sync privacy gate**.
-3. **`audit`** — Scan rule files, `.gitignore`, tracked sensitive filenames, and full Git commit history (works standalone — no `agentsync.yaml` required).
+1. **`init`** — Create `agentsync.yaml` and `.agents/rules.md` (supports `--preset`, `--all-presets`, and `--from` to import existing rules).
+2. **`sync`** — Render shared rules to all enabled AI tools with conflict detection, `--dry-run` diffs, and a **pre-sync privacy gate**.
+3. **`status`** — Read-only drift check across generated targets (`IN-SYNC`, `OUTDATED`, `MISSING`, `UNMANAGED`, `MODIFIED`).
+4. **`audit`** — Scan rule files, `.gitignore`, tracked sensitive filenames, and Git commit history (works standalone — no `agentsync.yaml` required).
+5. **`hook`** — Install, inspect, or remove a managed Git `pre-commit` privacy hook without overwriting custom hooks.
 
-## Features
+## Built-in Presets
 
-- **Single source of truth** with optional per-tool `extra_file` overlays and custom target paths
-- **Conflict detection**: refuses to silently overwrite unmanaged files or managed files edited manually outside `agentsync-guard` (CRLF/LF-safe on Windows)
-- **Redacted privacy reports**: never prints raw secrets or full custom sensitive terms back into terminal or JSON output
-- **Git history scanning**: checks all refs for non-noreply emails and previously committed secrets, paths, or custom terms
-- **Windows & UTF-8 friendly**: handles Chinese/Unicode filenames, Windows backslash paths, and CP936/GBK consoles safely via ASCII-safe Rich output
-- **CI ready**: deterministic exit codes (`0` pass, `1` risk/conflict, `2` config error) and `--json` output
+| Preset | Output Path | Default | Notes |
+| :--- | :--- | :--- | :--- |
+| `codex` | `AGENTS.md` | Enabled | Codex CLI / Desktop |
+| `gemini` | `GEMINI.md` | Enabled | Gemini CLI |
+| `claude` | `CLAUDE.md` | Enabled | Claude Code |
+| `cursor` | `.cursorrules` | Enabled | Legacy Cursor rules file |
+| `copilot` | `.github/copilot-instructions.md` | Optional | GitHub Copilot |
+| `windsurf` | `.windsurfrules` | Optional | Windsurf |
+| `cursor-mdc` | `.cursor/rules/agentsync.mdc` | Optional | Includes YAML frontmatter (`alwaysApply: true`) |
 
 ## Installation
 
-> **Note:** `v0.1.0` is currently installed from source. PyPI publishing (`pipx install agentsync-guard`) is planned after initial release verification.
-
-Requires **Python 3.10+** and `git` (optional, required for Git history checks).
+Requires **Python 3.10+** and `git` (optional, required for Git history checks and `hook` commands).
 
 ```bash
-git clone https://github.com/486subaru486desu/agentsync-guard.git
-cd agentsync-guard
+# Quick install from GitHub with uv (recommended)
+uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.2.0
 
-# Using uv (recommended)
-uv tool install .
-
-# Or using pipx
-pipx install .
+# Or with pipx
+pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.2.0
 
 # Or editable install for development
-python -m venv .venv
-# Linux/macOS: source .venv/bin/activate
-# Windows PowerShell: .venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
+git clone https://github.com/486subaru486desu/agentsync-guard.git
+cd agentsync-guard
+uv venv
+uv pip install -e ".[dev]"
 ```
+
+> PyPI Trusted Publishing (`.github/workflows/release.yml`) is ready for one-command `pipx install agentsync-guard` once PyPI registration is enabled.
 
 ## Quick Start
 
-### 1. Initialize a project
+### 1. Initialize (or migrate an existing project)
 
 ```bash
+# Starter setup (codex, gemini, claude, cursor)
 agentsync-guard init
+
+# Enable all built-in presets including Copilot, Windsurf, and Cursor .mdc
+agentsync-guard init --all-presets
+
+# Migrate an existing AGENTS.md into .agents/rules.md
+agentsync-guard init --from AGENTS.md --preset codex --preset gemini --preset copilot
 ```
 
-Creates:
-- `agentsync.yaml` — target mappings and privacy guard settings
-- `.agents/rules.md` — your shared AI assistant rules
-
-### 2. Preview and sync rules
+### 2. Preview, sync, and check drift
 
 ```bash
 # Preview unified diffs without writing files
 agentsync-guard sync --dry-run
 
-# Run pre-sync privacy check and generate AGENTS.md, GEMINI.md, CLAUDE.md, .cursorrules
+# Run pre-sync privacy check and generate all enabled target files
 agentsync-guard sync
 
-# Sync only specific targets
-agentsync-guard sync -t codex -t gemini
+# Read-only drift check (exit code 1 if any target is outdated, missing, or modified)
+agentsync-guard status
+agentsync-guard status --show-diff
 ```
 
 If an existing target file was written manually or modified after the last sync, `agentsync-guard` reports `[CONFLICT]` and leaves it untouched unless you pass `--force`.
@@ -89,6 +98,9 @@ agentsync-guard audit
 # Scan every text file in the repository
 agentsync-guard audit --all
 
+# Limit Git history scan on very large repositories
+agentsync-guard audit --all --max-commits 200
+
 # Check custom private terms without putting them in agentsync.yaml
 agentsync-guard audit --all -s old-handle --sensitive-file .agentsync.terms.local
 
@@ -99,87 +111,47 @@ agentsync-guard audit --all --strict
 agentsync-guard audit --all --json
 ```
 
-## Example Output
+To explicitly ignore a known false-positive line, add the inline comment `agentsync-guard:ignore` on that line.
 
-```text
-+--------------------------- agentsync-guard audit ----------------------------+
-| Verdict: FAIL - Do NOT publish or sync yet - high-severity issues were       |
-| found.                                                                       |
-| Scanned: 2 file(s), 2 commit(s) | High: 1, Medium: 2, Low: 0                 |
-| Root: /path/to/demo-repo                                                     |
-+------------------------------------------------------------------------------+
-+----------+-------------+--------------------------+--------------+-----------+
-| Severity | Category    | Rule                     | Location     | Match     |
-+----------+-------------+--------------------------+--------------+-----------+
-| HIGH     | secret      | github-token             | abc1234:...  | ghp_AB... |
-| MEDIUM   | git-email   | non-noreply-commit-email | 1 commit(s)  | dev@gm... |
-| MEDIUM   | local-path  | windows-local-path       | AGENTS.md:3  | C:\Use... |
-+----------+-------------+--------------------------+--------------+-----------+
+### 4. Install a Git `pre-commit` privacy hook
 
-Recommended next steps:
-  - Inspect commit headers: git log --all --format="%h %an <%ae> | %cn <%ce>"
-  - Use a GitHub noreply email: git config user.email "<id>+<username>@users.noreply.github.com"
-  - Back up the repository, rotate any leaked credentials, and rewrite history with `git filter-repo` before making the repository public.
-  - Revoke and rotate every flagged credential before publishing; deleting a file in a new commit does not remove it from git history.
+```bash
+agentsync-guard hook install            # Rule files, fast pre-commit check
+agentsync-guard hook install --all      # All repository text files
+agentsync-guard hook status
+agentsync-guard hook uninstall
 ```
 
-> Tip: Replace this block with a screenshot or short terminal recording (for example using `vhs`) when tagging a release.
+Existing custom `pre-commit` hooks are never overwritten or deleted unless you pass `--force`.
 
-## Configuration (`agentsync.yaml`)
+## Secret & Privacy Checks
+
+- **Credentials (HIGH, always redacted in output)**: OpenAI (`sk-`), Anthropic (`sk-ant-`), GitHub (`ghp_`/`gho_`/`github_pat_`), GitLab (`glpat-`), Google (`AIza`), AWS (`AKIA`/`ASIA`), Slack (`xox*`), Hugging Face (`hf_`), PyPI (`pypi-`), npm (`npm_`), Stripe live (`sk_live_`/`rk_live_`), SendGrid (`SG.`), private key headers, and generic non-placeholder assignments.
+- **Custom sensitive terms (HIGH, redacted)**: passed via `--sensitive`, `--sensitive-file`, or `audit.sensitive_terms`.
+- **Tracked sensitive filenames (HIGH)**: flags `.env`, `.env.*` (except `.example`/`.sample`/`.template`/`.dist`), `*.key`, `*.pem`, `credentials.json`, `token.json`, `auth.json`, and SSH private keys tracked in Git.
+- **Local home paths (MEDIUM)**: Windows, macOS, and Linux user directory paths (placeholder segments and regex sources are ignored).
+- **Git commit emails (MEDIUM)**: non-noreply Author/Committer emails across reachable commits.
+- **`.gitignore` coverage (MEDIUM/LOW)**: warns when `.gitignore` is missing or omits common sensitive patterns.
+
+> **Security tip:** Do not commit real legacy handles, internal codenames, or private emails into a public `agentsync.yaml`. Pass them via `--sensitive` or a gitignored `--sensitive-file`.
+
+## GitHub Actions Snippet
 
 ```yaml
-version: 1
-source: .agents/rules.md
-
-targets:
-  codex:
-    enabled: true
-    path: AGENTS.md
-  gemini:
-    enabled: true
-    path: GEMINI.md
-  claude:
-    enabled: true
-    path: CLAUDE.md
-  cursor:
-    enabled: true
-    path: .cursorrules
-  # Optional extra target example:
-  # copilot:
-  #   enabled: true
-  #   path: .github/copilot-instructions.md
-  #   extra_file: .agents/copilot.md
-
-audit:
-  scan_git_history: true
-  check_gitignore: true
-  block_sync_on: high   # high | medium | low | none
-  sensitive_terms: []
-  allowed_emails: []
-  allowed_paths: []
-  ignore_paths: []
-  extra_gitignore_patterns: []
+- name: Check AI rule drift and privacy
+  run: |
+    pip install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.2.0
+    agentsync-guard status
+    agentsync-guard audit --all --strict
 ```
-
-### Security Note on `sensitive_terms`
-
-Do **not** commit real legacy handles, internal codenames, or private emails into a public `agentsync.yaml`. Instead, pass them at runtime with `--sensitive/-s` or store them in a gitignored file passed via `--sensitive-file`.
 
 ## Exit Codes
 
 | Code | Meaning |
 | :--- | :--- |
-| `0` | Success / no findings at or above the configured threshold |
-| `1` | Privacy audit blocked sync, threshold exceeded, or file conflict detected |
-| `2` | Invalid configuration or command arguments |
-
-## Roadmap (`v0.2.0`)
-
-- Built-in presets for GitHub Copilot (`.github/copilot-instructions.md`), Windsurf (`.windsurfrules`), and Cursor scoped rules (`.cursor/rules/*.mdc`)
-- `agentsync-guard hook install` for Git `pre-commit` integration
-- `agentsync-guard status` to inspect drift across generated rule files without running a sync
-- Optional `git filter-repo` dry-run cleanup plan generator
-- PyPI release automation via GitHub Actions trusted publishing
+| `0` | Success / all targets in sync / no findings at or above the threshold |
+| `1` | Privacy audit blocked sync, threshold exceeded, drift found, or conflict/refusal |
+| `2` | Invalid configuration, missing Git repo, or bad arguments |
 
 ## Development
 
@@ -190,9 +162,9 @@ uv run pytest
 uv run ruff check src tests
 ```
 
-## Contributing
+## Contributing & Security
 
-Issues and pull requests are welcome — especially new AI tool presets, secret detection patterns with false-positive tests, and cross-platform fixes. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). To report a security issue privately, see [SECURITY.md](SECURITY.md).
 
 ## License
 

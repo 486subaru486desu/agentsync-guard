@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-29
+
+### Added
+- Built-in presets for GitHub Copilot (`.github/copilot-instructions.md`), Windsurf (`.windsurfrules`), and scoped Cursor rules (`.cursor/rules/agentsync.mdc` with preserved YAML frontmatter) — closes #1.
+- `init --preset`, `init --all-presets`, and `init --from <file>` to import existing rule files into `.agents/rules.md` while stripping legacy managed headers and frontmatter.
+- `agentsync-guard hook install | uninstall | status` commands for managing a Git `pre-commit` privacy hook (respecting `core.hooksPath` and refusing to overwrite custom hooks without `--force`) — closes #2.
+- `agentsync-guard status` read-only drift checker (`IN-SYNC`, `OUTDATED`, `MISSING`, `UNMANAGED`, `MODIFIED`) with CI-friendly exit codes — closes #3.
+- PyPI Trusted Publishing (OIDC) release workflow in `.github/workflows/release.yml` (gated behind `vars.PYPI_PUBLISH_ENABLED == 'true'`).
+- Additional secret detection patterns: GitLab PAT (`glpat-`), PyPI (`pypi-`), npm (`npm_`), Stripe live keys (`sk_live_` / `rk_live_`), and SendGrid (`SG.`).
+- Inline suppression marker (`agentsync-guard:ignore`) and `--max-commits` limit for large repositories.
+- Additional default rule scan targets: `.clinerules`, `OPENCODE.md`, and `opencode.json`.
+- `.gitattributes` (consistent LF endings), `SECURITY.md`, and terminal demo SVG (`assets/demo.svg`).
+
+### Fixed
+- Reduced macOS CI matrix concurrency (1 runner on Python 3.12 instead of 4 concurrent jobs) and added `timeout-minutes`, `concurrency`, and least-privilege `permissions: contents: read` to prevent GitHub Actions queue cancellations.
+
 ## [0.1.0] - 2026-12-29
 
 ### Added

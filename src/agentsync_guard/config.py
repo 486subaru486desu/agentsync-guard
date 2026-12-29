@@ -1,4 +1,4 @@
-"""Configuration schema, defaults, and safe loader for ``agentsync.yaml``."""
+"""Configuration schema, built-in presets, defaults, and safe loader for ``agentsync.yaml``."""
 
 from __future__ import annotations
 
@@ -19,6 +19,35 @@ class ConfigError(ValueError):
 
 
 @dataclass(frozen=True)
+class PresetSpec:
+    """Built-in target definition for a supported AI coding assistant."""
+
+    path: str
+    frontmatter: str | None = None
+
+
+CURSOR_MDC_FRONTMATTER = (
+    "description: Shared AI coding rules managed by agentsync-guard\n"
+    "alwaysApply: true"
+)
+
+BUILTIN_PRESETS: dict[str, PresetSpec] = {
+    "codex": PresetSpec(path="AGENTS.md"),
+    "gemini": PresetSpec(path="GEMINI.md"),
+    "claude": PresetSpec(path="CLAUDE.md"),
+    "cursor": PresetSpec(path=".cursorrules"),
+    "copilot": PresetSpec(path=".github/copilot-instructions.md"),
+    "windsurf": PresetSpec(path=".windsurfrules"),
+    "cursor-mdc": PresetSpec(
+        path=".cursor/rules/agentsync.mdc",
+        frontmatter=CURSOR_MDC_FRONTMATTER,
+    ),
+}
+
+DEFAULT_ENABLED_PRESETS: tuple[str, ...] = ("codex", "gemini", "claude", "cursor")
+
+
+@dataclass(frozen=True)
 class TargetConfig:
     """Output rule file configuration for one AI coding assistant."""
 
@@ -27,6 +56,7 @@ class TargetConfig:
     enabled: bool = True
     extra_file: str | None = None
     header: str | None = None
+    frontmatter: str | None = None
 
 
 @dataclass(frozen=True)
@@ -55,13 +85,12 @@ class AppConfig:
 
 
 def default_targets() -> list[TargetConfig]:
-    """Return built-in default rule targets."""
-    return [
-        TargetConfig(name="codex", path="AGENTS.md"),
-        TargetConfig(name="gemini", path="GEMINI.md"),
-        TargetConfig(name="claude", path="CLAUDE.md"),
-        TargetConfig(name="cursor", path=".cursorrules"),
-    ]
+    """Return built-in default enabled rule targets."""
+    result: list[TargetConfig] = []
+    for name in DEFAULT_ENABLED_PRESETS:
+        spec = BUILTIN_PRESETS[name]
+        result.append(TargetConfig(name=name, path=spec.path, frontmatter=spec.frontmatter))
+    return result
 
 
 def parse_severity_or_none(value: Any, field_name: str = "severity") -> Severity | None:
@@ -141,27 +170,39 @@ def _parse_targets(raw_targets: Any) -> list[TargetConfig]:
     if not isinstance(raw_targets, dict):
         raise ConfigError("'targets' must be a mapping of target name to settings.")
 
-    defaults_by_name = {item.name: item.path for item in default_targets()}
     parsed: list[TargetConfig] = []
     for name, value in raw_targets.items():
         if not isinstance(name, str) or not name.strip():
             raise ConfigError("Target names must be non-empty strings.")
         target_name = name.strip()
+        preset = BUILTIN_PRESETS.get(target_name.lower())
         if isinstance(value, bool):
-            if target_name not in defaults_by_name:
+            if preset is None:
                 raise ConfigError(
-                    f"Target '{target_name}' uses boolean shorthand without a default path."
+                    f"Target '{target_name}' uses boolean shorthand without a built-in preset."
                 )
             parsed.append(
-                TargetConfig(name=target_name, path=defaults_by_name[target_name], enabled=value)
+                TargetConfig(
+                    name=target_name,
+                    path=preset.path,
+                    enabled=value,
+                    frontmatter=preset.frontmatter,
+                )
             )
             continue
         if isinstance(value, str):
-            parsed.append(TargetConfig(name=target_name, path=value.strip(), enabled=True))
+            parsed.append(
+                TargetConfig(
+                    name=target_name,
+                    path=value.strip(),
+                    enabled=True,
+                    frontmatter=preset.frontmatter if preset else None,
+                )
+            )
             continue
         if not isinstance(value, dict):
             raise ConfigError(f"Target '{target_name}' must be a mapping, string, or boolean.")
-        path = value.get("path", defaults_by_name.get(target_name))
+        path = value.get("path", preset.path if preset else None)
         if not isinstance(path, str) or not path.strip():
             raise ConfigError(f"Target '{target_name}' requires a non-empty string 'path'.")
         enabled = _as_bool(value.get("enabled"), True, f"targets.{target_name}.enabled")
@@ -171,8 +212,16 @@ def _parse_targets(raw_targets: Any) -> list[TargetConfig]:
         header = value.get("header")
         if header is not None and not isinstance(header, str):
             raise ConfigError(f"targets.{target_name}.header must be a string.")
+        frontmatter = value.get("frontmatter", preset.frontmatter if preset else None)
+        if frontmatter is not None and not isinstance(frontmatter, str):
+            raise ConfigError(f"targets.{target_name}.frontmatter must be a string.")
         extra_clean = (
             extra_file.strip() if isinstance(extra_file, str) and extra_file.strip() else None
+        )
+        fm_clean = (
+            frontmatter.strip()
+            if isinstance(frontmatter, str) and frontmatter.strip()
+            else None
         )
         parsed.append(
             TargetConfig(
@@ -181,6 +230,7 @@ def _parse_targets(raw_targets: Any) -> list[TargetConfig]:
                 enabled=enabled,
                 extra_file=extra_clean,
                 header=header,
+                frontmatter=fm_clean,
             )
         )
     return parsed

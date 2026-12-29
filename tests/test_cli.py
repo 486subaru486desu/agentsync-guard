@@ -89,3 +89,64 @@ def test_audit_strict_exits_nonzero_on_medium_finding(tmp_path: Path) -> None:
 
     strict_res = runner.invoke(app, ["audit", str(tmp_path), "--strict"])
     assert strict_res.exit_code == 1
+
+
+def test_init_all_presets_from_existing_and_status_command(tmp_path: Path) -> None:
+    existing = tmp_path / "AGENTS.md"
+    existing.write_text("# Imported Rules\n\nKeep code clean.\n", encoding="utf-8")
+
+    init_res = runner.invoke(
+        app,
+        ["init", str(tmp_path), "--all-presets", "--from", "AGENTS.md"],
+    )
+    assert init_res.exit_code == 0
+    assert "Imported rules" in init_res.stdout
+    assert "Keep code clean." in (tmp_path / ".agents" / "rules.md").read_text(encoding="utf-8")
+
+    # Before syncing, AGENTS.md is unmanaged -> status exits 1.
+    status_before = runner.invoke(app, ["status", str(tmp_path)])
+    assert status_before.exit_code == 1
+    assert "UNMANAGED" in status_before.stdout
+    assert "MISSING" in status_before.stdout
+
+    # Sync with --force so AGENTS.md and all 7 presets are created.
+    (tmp_path / ".gitignore").write_text(
+        ".env\n*.key\n*.pem\ncredentials.json\ntoken.json\nauth.json\n.codex/\n",
+        encoding="utf-8",
+    )
+    sync_res = runner.invoke(app, ["sync", str(tmp_path), "--force"])
+    assert sync_res.exit_code == 0
+    assert (tmp_path / ".github" / "copilot-instructions.md").is_file()
+    assert (tmp_path / ".windsurfrules").is_file()
+    assert (tmp_path / ".cursor" / "rules" / "agentsync.mdc").is_file()
+
+    status_after = runner.invoke(app, ["status", str(tmp_path)])
+    assert status_after.exit_code == 0
+    assert "IN-SYNC" in status_after.stdout
+
+
+def test_hook_cli_commands_end_to_end(tmp_path: Path) -> None:
+    import subprocess
+
+    subprocess.run(
+        ["git", "init", "-b", "main"],
+        cwd=str(tmp_path),
+        check=True,
+        capture_output=True,
+    )
+
+    absent = runner.invoke(app, ["hook", "status", str(tmp_path)])
+    assert absent.exit_code == 1
+    assert "ABSENT" in absent.stdout
+
+    installed = runner.invoke(app, ["hook", "install", str(tmp_path), "--all"])
+    assert installed.exit_code == 0
+    assert "Installed" in installed.stdout
+
+    managed = runner.invoke(app, ["hook", "status", str(tmp_path)])
+    assert managed.exit_code == 0
+    assert "MANAGED" in managed.stdout
+
+    removed = runner.invoke(app, ["hook", "uninstall", str(tmp_path)])
+    assert removed.exit_code == 0
+    assert "Removed" in removed.stdout
