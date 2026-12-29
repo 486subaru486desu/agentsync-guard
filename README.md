@@ -20,11 +20,12 @@ Developers who switch between AI coding tools end up maintaining near-identical 
 
 `agentsync-guard` solves both problems in one lightweight, cross-platform CLI:
 
-1. **`init`** — Create `agentsync.yaml` and `.agents/rules.md` (supports `--preset`, `--all-presets`, and `--from` to import existing rules).
-2. **`sync`** — Render shared rules to all enabled AI tools with conflict detection, `--dry-run` diffs, and a **pre-sync privacy gate**.
+1. **`init`** — Create `agentsync.yaml` and `.agents/rules.md` (supports `--preset`, `--all-presets`, and `--from`).
+2. **`sync` / `pull`** — Bidirectional rule sync across AI tools with conflict detection, `--dry-run` diffs, and pre-sync/pre-pull privacy gates.
 3. **`status`** — Read-only drift check across generated targets (`IN-SYNC`, `OUTDATED`, `MISSING`, `UNMANAGED`, `MODIFIED`).
-4. **`audit`** — Scan rule files, `.gitignore`, tracked sensitive filenames, and Git commit history (works standalone — no `agentsync.yaml` required).
-5. **`hook`** — Install, inspect, or remove a managed Git `pre-commit` privacy hook without overwriting custom hooks.
+4. **`audit`** — Scan rule files, staged diffs (`--staged`), `.gitignore`, tracked sensitive filenames, and Git history. Supports `--json`, `--sarif`, and `--baseline`.
+5. **`clean-plan`** — Generate safe, copy-pasteable cleanup commands (backup, mailmap, `git filter-repo`, `--fix-gitignore`) without rewriting history automatically.
+6. **`hook`** — Install, inspect, or remove a managed Git `pre-commit` hook (defaults to fast `--staged` mode).
 
 ## Built-in Presets
 
@@ -44,10 +45,10 @@ Requires **Python 3.10+** and `git` (optional, required for Git history checks a
 
 ```bash
 # Quick install from GitHub with uv (recommended)
-uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.2.0
+uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.3.0
 
 # Or with pipx
-pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.2.0
+pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.3.0
 
 # Or editable install for development
 git clone https://github.com/486subaru486desu/agentsync-guard.git
@@ -85,6 +86,11 @@ agentsync-guard sync
 # Read-only drift check (exit code 1 if any target is outdated, missing, or modified)
 agentsync-guard status
 agentsync-guard status --show-diff
+
+# Bidirectional sync: pull edits from AGENTS.md back into .agents/rules.md
+agentsync-guard pull codex --dry-run
+agentsync-guard pull codex
+agentsync-guard sync
 ```
 
 If an existing target file was written manually or modified after the last sync, `agentsync-guard` reports `[CONFLICT]` and leaves it untouched unless you pass `--force`.
@@ -107,8 +113,20 @@ agentsync-guard audit --all -s old-handle --sensitive-file .agentsync.terms.loca
 # Fail CI on any warning/info (including medium/low findings)
 agentsync-guard audit --all --strict
 
-# Machine-readable JSON output
+# Fast check on staged additions only (ideal for pre-commit)
+agentsync-guard audit --staged
+
+# Snapshot existing findings into a baseline so CI only blocks new leaks
+agentsync-guard audit --all --write-baseline .agentsync-baseline.json
+agentsync-guard audit --all --baseline .agentsync-baseline.json --strict
+
+# Machine-readable JSON or SARIF 2.1.0 for GitHub Code Scanning
 agentsync-guard audit --all --json
+agentsync-guard audit --all --sarif > agentsync-guard.sarif
+
+# Generate copy-pasteable cleanup steps (and optionally patch .gitignore)
+agentsync-guard clean-plan --noreply-email "<id>+<username>@users.noreply.github.com"
+agentsync-guard clean-plan --fix-gitignore -o CLEANUP.md
 ```
 
 To explicitly ignore a known false-positive line, add the inline comment `agentsync-guard:ignore` on that line.
@@ -116,7 +134,7 @@ To explicitly ignore a known false-positive line, add the inline comment `agents
 ### 4. Install a Git `pre-commit` privacy hook
 
 ```bash
-agentsync-guard hook install            # Rule files, fast pre-commit check
+agentsync-guard hook install            # Fast --staged check on every commit
 agentsync-guard hook install --all      # All repository text files
 agentsync-guard hook status
 agentsync-guard hook uninstall
@@ -135,15 +153,17 @@ Existing custom `pre-commit` hooks are never overwritten or deleted unless you p
 
 > **Security tip:** Do not commit real legacy handles, internal codenames, or private emails into a public `agentsync.yaml`. Pass them via `--sensitive` or a gitignored `--sensitive-file`.
 
-## GitHub Actions Snippet
+## GitHub Actions (Composite Action)
 
 ```yaml
-- name: Check AI rule drift and privacy
-  run: |
-    pip install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.2.0
-    agentsync-guard status
-    agentsync-guard audit --all --strict
+- uses: actions/checkout@v4
+- uses: 486subaru486desu/agentsync-guard@v0.3.0
+  with:
+    mode: both        # audit | status | both
+    args: --all --strict
 ```
+
+Upload SARIF findings to GitHub Code Scanning by setting `sarif-file: agentsync-guard.sarif` (with `continue-on-error: true`) and passing it to `github/codeql-action/upload-sarif@v3`.
 
 ## Exit Codes
 

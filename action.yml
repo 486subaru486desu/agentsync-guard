@@ -1,0 +1,57 @@
+name: "agentsync-guard"
+description: "Sync AI coding assistant rules and run privacy/drift checks on repositories."
+author: "subaru"
+
+branding:
+  icon: "shield"
+  color: "green"
+
+inputs:
+  mode:
+    description: "Check mode: audit, status, or both."
+    required: false
+    default: "audit"
+  args:
+    description: "Extra arguments passed to `agentsync-guard audit`."
+    required: false
+    default: "--all --strict"
+  sarif-file:
+    description: "Optional output path for SARIF 2.1.0 report when mode includes audit."
+    required: false
+    default: ""
+  python-version:
+    description: "Python version used to run agentsync-guard."
+    required: false
+    default: "3.12"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install agentsync-guard
+      shell: bash
+      run: pip install --no-cache-dir "${{ github.action_path }}"
+
+    - name: Run drift status check
+      if: inputs.mode == 'status' || inputs.mode == 'both'
+      shell: bash
+      run: agentsync-guard status
+
+    - name: Run privacy audit
+      if: inputs.mode == 'audit' || inputs.mode == 'both'
+      shell: bash
+      env:
+        ASG_ARGS: ${{ inputs.args }}
+        ASG_SARIF: ${{ inputs.sarif-file }}
+      run: |
+        if [ -n "$ASG_SARIF" ]; then
+          # shellcheck disable=SC2086
+          agentsync-guard audit $ASG_ARGS --sarif > "$ASG_SARIF"
+        else
+          # shellcheck disable=SC2086
+          agentsync-guard audit $ASG_ARGS
+        fi

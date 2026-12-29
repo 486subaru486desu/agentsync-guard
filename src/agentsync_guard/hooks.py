@@ -27,15 +27,19 @@ class HookResult:
 
 def _build_hook_script(
     *,
+    staged: bool = False,
     scan_all: bool = False,
     strict: bool = False,
     no_history: bool = True,
 ) -> str:
     flags: list[str] = []
-    if scan_all:
-        flags.append("--all")
-    if no_history:
-        flags.append("--no-history")
+    if staged:
+        flags.append("--staged")
+    else:
+        if scan_all:
+            flags.append("--all")
+        if no_history:
+            flags.append("--no-history")
     if strict:
         flags.append("--strict")
     flag_str = (" " + " ".join(flags)) if flags else ""
@@ -92,6 +96,7 @@ def install_hook(
     root: Path,
     *,
     force: bool = False,
+    staged: bool = False,
     scan_all: bool = False,
     strict: bool = False,
     no_history: bool = True,
@@ -112,7 +117,12 @@ def install_hook(
         )
 
     hook_path.parent.mkdir(parents=True, exist_ok=True)
-    script = _build_hook_script(scan_all=scan_all, strict=strict, no_history=no_history)
+    script = _build_hook_script(
+        staged=staged,
+        scan_all=scan_all,
+        strict=strict,
+        no_history=no_history,
+    )
     with hook_path.open("w", encoding="utf-8", newline="\n") as fh:
         fh.write(script)
     _make_executable(hook_path)

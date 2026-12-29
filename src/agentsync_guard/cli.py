@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from agentsync_guard import __version__
-from agentsync_guard.audit import load_sensitive_terms_file, run_audit
+from agentsync_guard.audit import load_sensitive_terms_file, run_audit, run_staged_audit
+from agentsync_guard.baseline import load_baseline, write_baseline
+from agentsync_guard.clean_plan import build_clean_plan, fix_gitignore
 from agentsync_guard.config import (
     BUILTIN_PRESETS,
     DEFAULT_CONFIG_NAME,
@@ -20,7 +23,13 @@ from agentsync_guard.config import (
 from agentsync_guard.hooks import HookError, hook_status, install_hook, uninstall_hook
 from agentsync_guard.models import Severity
 from agentsync_guard.reporter import make_console, render_audit_report, render_sync_results
-from agentsync_guard.rules import inspect_status, strip_managed_and_frontmatter, sync_rules
+from agentsync_guard.rules import (
+    inspect_status,
+    pull_rules_from_target,
+    strip_managed_and_frontmatter,
+    sync_rules,
+)
+from agentsync_guard.sarif import render_sarif_json
 from agentsync_guard.templates import DEFAULT_RULES_MD, build_config_yaml
 
 app = typer.Typer(
@@ -213,6 +222,93 @@ def status(
 
 
 @app.command()
+def pull(
+    target: Annotated[
+        str,
+        typer.Argument(help="Configured target name (e.g. codex) or relative rule file path."),
+    ],
+    path: Annotated[
+        Path,
+        typer.Argument(help="Project directory containing agentsync.yaml."),
+    ] = Path("."),
+    config_file: Annotated[
+        Path | None,
+        typer.Option("--config", "-c", help="Path to agentsync.yaml."),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Preview diff without updating source rules."),
+    ] = False,
+    no_audit: Annotated[
+        bool,
+        typer.Option("--no-audit", help="Skip the pre-pull privacy audit."),
+    ] = False,
+    sensitive: Annotated[
+        list[str] | None,
+        typer.Option("--sensitive", "-s", help="Extra sensitive term to block. Repeatable."),
+    ] = None,
+    sensitive_file: Annotated[
+        Path | None,
+        typer.Option("--sensitive-file", help="Path to a local file of sensitive terms."),
+    ] = None,
+    block_on: Annotated[
+        str | None,
+        typer.Option("--block-on", help="Override audit.block_sync_on threshold."),
+    ] = None,
+    show_diff: Annotated[
+        bool,
+        typer.Option("--show-diff", help="Print unified diff even when applying changes."),
+    ] = False,
+) -> None:
+    """Pull edits from a tool-specific rule file back into ``.agents/rules.md``."""
+    console = make_console()
+    root = path.resolve()
+    try:
+        config = load_config(root, config_file, required=True)
+        extra_terms: list[str] = list(sensitive or [])
+        if sensitive_file is not None:
+            extra_terms.extend(load_sensitive_terms_file(sensitive_file))
+        threshold = (
+            parse_severity_or_none(block_on, "--block-on")
+            if block_on is not None
+            else config.audit.block_sync_on
+        )
+    except ConfigError as exc:
+        console.print(f"[bold red][ERROR][/bold red] {exc}")
+        raise typer.Exit(code=2) from exc
+
+    if not no_audit:
+        report = run_audit(
+            root,
+            config,
+            scan_all=False,
+            scan_history=False,
+            check_gitignore=False,
+            extra_sensitive_terms=extra_terms,
+        )
+        if report.exceeds_threshold(threshold):
+            console.print(
+                f"[bold red][BLOCKED][/bold red] Pre-pull privacy audit found issue(s) at or "
+                f"above '{threshold.value if threshold else 'none'}' severity."
+            )
+            render_audit_report(report, as_json=False)
+            console.print(
+                "\nPull aborted. Fix the issues above (or pass --no-audit to override explicitly)."
+            )
+            raise typer.Exit(code=1)
+
+    try:
+        result = pull_rules_from_target(root, config, target, dry_run=dry_run)
+    except ConfigError as exc:
+        console.print(f"[bold red][ERROR][/bold red] {exc}")
+        raise typer.Exit(code=2) from exc
+
+    render_sync_results([result], show_diff=dry_run or show_diff)
+    if result.status == "pulled":
+        console.print("\nNext step: run `agentsync-guard sync` to propagate updates to all tools.")
+
+
+@app.command()
 def sync(
     path: Annotated[
         Path,
@@ -345,6 +441,13 @@ def audit(
         bool,
         typer.Option("--all", help="Scan all repository text files, not just AI rule files."),
     ] = False,
+    staged: Annotated[
+        bool,
+        typer.Option(
+            "--staged",
+            help="Scan only Git staged added lines and staged sensitive filenames (fast).",
+        ),
+    ] = False,
     no_history: Annotated[
         bool,
         typer.Option("--no-history", help="Skip scanning git commit metadata and history diffs."),
@@ -371,6 +474,20 @@ def audit(
             help="Path to a local newline-delimited file of sensitive terms.",
         ),
     ] = None,
+    baseline: Annotated[
+        Path | None,
+        typer.Option(
+            "--baseline",
+            help="Ignore accepted finding fingerprints loaded from this baseline JSON file.",
+        ),
+    ] = None,
+    write_baseline_path: Annotated[
+        Path | None,
+        typer.Option(
+            "--write-baseline",
+            help="Save current redacted finding fingerprints to a baseline JSON file.",
+        ),
+    ] = None,
     fail_on: Annotated[
         str,
         typer.Option(
@@ -389,8 +506,113 @@ def audit(
         bool,
         typer.Option("--json", help="Emit machine-readable JSON report."),
     ] = False,
+    as_sarif: Annotated[
+        bool,
+        typer.Option("--sarif", help="Emit SARIF 2.1.0 JSON for GitHub Code Scanning."),
+    ] = False,
 ) -> None:
-    """Scan rule files, git history, emails, local paths, and .gitignore before publishing."""
+    """Scan rule files, staged diffs, git history, emails, paths, and .gitignore."""
+    console = make_console()
+    if as_json and as_sarif:
+        console.print("[bold red][ERROR][/bold red] Choose either --json or --sarif, not both.")
+        raise typer.Exit(code=2)
+
+    root = path.resolve()
+    try:
+        config = load_config(root, config_file, required=False)
+        extra_terms: list[str] = list(sensitive or [])
+        if sensitive_file is not None:
+            extra_terms.extend(load_sensitive_terms_file(sensitive_file))
+        baseline_fps = load_baseline(baseline) if baseline is not None else None
+        threshold: Severity | None = (
+            Severity.LOW if strict else parse_severity_or_none(fail_on, "--fail-on")
+        )
+        if staged:
+            report = run_staged_audit(
+                root,
+                config,
+                extra_sensitive_terms=extra_terms,
+                baseline_fingerprints=baseline_fps,
+            )
+        else:
+            report = run_audit(
+                root,
+                config,
+                scan_all=scan_all,
+                scan_history=False if no_history else None,
+                check_gitignore=False if no_gitignore else None,
+                extra_sensitive_terms=extra_terms,
+                max_commits=max_commits,
+                baseline_fingerprints=baseline_fps,
+            )
+    except ConfigError as exc:
+        console.print(f"[bold red][ERROR][/bold red] {exc}")
+        raise typer.Exit(code=2) from exc
+
+    if write_baseline_path is not None:
+        count = write_baseline(report, write_baseline_path)
+        if not as_json and not as_sarif:
+            console.print(
+                f"[green][OK][/green] Wrote {count} baseline fingerprint(s) to "
+                f"{write_baseline_path}"
+            )
+        return
+
+    if as_sarif:
+        sys.stdout.write(render_sarif_json(report))
+    else:
+        render_audit_report(report, as_json=as_json)
+
+    if report.exceeds_threshold(threshold):
+        raise typer.Exit(code=1)
+
+
+@app.command("clean-plan")
+def clean_plan(
+    path: Annotated[
+        Path,
+        typer.Argument(help="Repository or project directory to analyze."),
+    ] = Path("."),
+    config_file: Annotated[
+        Path | None,
+        typer.Option("--config", "-c", help="Optional path to agentsync.yaml."),
+    ] = None,
+    scan_all: Annotated[
+        bool,
+        typer.Option("--all", help="Scan all repository text files."),
+    ] = True,
+    max_commits: Annotated[
+        int | None,
+        typer.Option("--max-commits", help="Limit Git history scan to the most recent N commits."),
+    ] = None,
+    sensitive: Annotated[
+        list[str] | None,
+        typer.Option("--sensitive", "-s", help="Custom sensitive term to flag. Repeatable."),
+    ] = None,
+    sensitive_file: Annotated[
+        Path | None,
+        typer.Option("--sensitive-file", help="Path to a local file of sensitive terms."),
+    ] = None,
+    noreply_email: Annotated[
+        str | None,
+        typer.Option(
+            "--noreply-email",
+            help="Target GitHub noreply email to populate in the mailmap template.",
+        ),
+    ] = None,
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", help="Write the Markdown cleanup plan to a file."),
+    ] = None,
+    apply_gitignore_fix: Annotated[
+        bool,
+        typer.Option(
+            "--fix-gitignore",
+            help="Safely append missing sensitive file patterns to .gitignore.",
+        ),
+    ] = False,
+) -> None:
+    """Generate copy-pasteable cleanup commands without rewriting Git history."""
     console = make_console()
     root = path.resolve()
     try:
@@ -398,26 +620,39 @@ def audit(
         extra_terms: list[str] = list(sensitive or [])
         if sensitive_file is not None:
             extra_terms.extend(load_sensitive_terms_file(sensitive_file))
-        threshold: Severity | None = (
-            Severity.LOW if strict else parse_severity_or_none(fail_on, "--fail-on")
-        )
         report = run_audit(
             root,
             config,
             scan_all=scan_all,
-            scan_history=False if no_history else None,
-            check_gitignore=False if no_gitignore else None,
-            extra_sensitive_terms=extra_terms,
             max_commits=max_commits,
+            extra_sensitive_terms=extra_terms,
         )
     except ConfigError as exc:
         console.print(f"[bold red][ERROR][/bold red] {exc}")
         raise typer.Exit(code=2) from exc
 
-    render_audit_report(report, as_json=as_json)
+    if apply_gitignore_fix:
+        added = fix_gitignore(root, config.audit.extra_gitignore_patterns)
+        if added:
+            console.print(
+                f"[green][OK][/green] Added {len(added)} pattern(s) to .gitignore: "
+                f"{', '.join(added)}"
+            )
+        else:
+            console.print("[dim][OK][/dim] .gitignore already covers all checked patterns.")
 
-    if report.exceeds_threshold(threshold):
-        raise typer.Exit(code=1)
+    plan_md = build_clean_plan(
+        report,
+        noreply_email=noreply_email,
+        extra_gitignore_patterns=config.audit.extra_gitignore_patterns,
+    )
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(plan_md)
+        console.print(f"[green][OK][/green] Cleanup plan written to {output}")
+    else:
+        sys.stdout.write(plan_md)
 
 
 @hook_app.command("install")
@@ -432,7 +667,7 @@ def hook_install(
     ] = False,
     scan_all: Annotated[
         bool,
-        typer.Option("--all", help="Scan all repository text files in the hook."),
+        typer.Option("--all", help="Scan all repository text files instead of only staged diffs."),
     ] = False,
     strict: Annotated[
         bool,
@@ -443,12 +678,14 @@ def hook_install(
         typer.Option("--with-history", help="Also scan Git history inside the pre-commit hook."),
     ] = False,
 ) -> None:
-    """Install a managed Git ``pre-commit`` hook running ``agentsync-guard audit``."""
+    """Install a managed Git ``pre-commit`` hook (defaults to fast ``--staged`` mode)."""
     console = make_console()
+    use_staged = not scan_all and not with_history
     try:
         result = install_hook(
             path.resolve(),
             force=force,
+            staged=use_staged,
             scan_all=scan_all,
             strict=strict,
             no_history=not with_history,

@@ -8,12 +8,15 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
+from agentsync_guard.baseline import apply_baseline
 from agentsync_guard.config import AppConfig, ConfigError, resolve_safe_relative_path
 from agentsync_guard.git_utils import (
     get_commit_metadata,
     git_available,
     is_git_repo,
     iter_added_lines,
+    iter_staged_added_lines,
+    list_staged_files,
     list_tracked_files,
 )
 from agentsync_guard.models import AuditReport, Finding, Severity
@@ -432,6 +435,15 @@ def _scan_line(
     return findings
 
 
+def _is_sensitive_filename(rel_path: str) -> bool:
+    name = Path(rel_path).name.lower()
+    if name in _TRACKED_SENSITIVE_NAMES:
+        return True
+    if name.startswith(".env.") and not name.endswith(_SAFE_ENV_SUFFIXES):
+        return True
+    return name.endswith((".pem", ".key"))
+
+
 def _check_gitignore(
     root: Path,
     extra_patterns: list[str],
@@ -494,15 +506,7 @@ def _check_gitignore(
 
     for rel_path in tracked_files:
         name = Path(rel_path).name.lower()
-        is_sensitive_tracked = False
-        if name in _TRACKED_SENSITIVE_NAMES:
-            is_sensitive_tracked = True
-        elif name.startswith(".env.") and not name.endswith(_SAFE_ENV_SUFFIXES):
-            is_sensitive_tracked = True
-        elif name.endswith((".pem", ".key")):
-            is_sensitive_tracked = True
-
-        if is_sensitive_tracked:
+        if _is_sensitive_filename(rel_path):
             findings.append(
                 Finding(
                     category="tracked-secret-file",
@@ -599,6 +603,7 @@ def run_audit(
     check_gitignore: bool | None = None,
     extra_sensitive_terms: list[str] | None = None,
     max_commits: int | None = None,
+    baseline_fingerprints: set[str] | None = None,
 ) -> AuditReport:
     """Run privacy and public-readiness checks on files, git history, and .gitignore."""
     if max_commits is not None and max_commits <= 0:
@@ -712,4 +717,85 @@ def run_audit(
     deduped.sort(key=lambda item: (-item.severity.rank, item.category, item.location, item.rule))
     report.findings = deduped
     report.suggestions = _build_suggestions(deduped, is_repo=in_git_repo)
+    if baseline_fingerprints:
+        report = apply_baseline(report, baseline_fingerprints)
+    return report
+
+
+def run_staged_audit(
+    root: Path,
+    config: AppConfig,
+    *,
+    extra_sensitive_terms: list[str] | None = None,
+    baseline_fingerprints: set[str] | None = None,
+) -> AuditReport:
+    """Fast audit scanning only Git staged added lines and staged sensitive filenames."""
+    root_resolved = root.resolve()
+    use_git = git_available()
+    in_git_repo = use_git and is_git_repo(root_resolved)
+    report = AuditReport(root=str(root_resolved), is_git_repo=in_git_repo, mode="staged")
+    if not in_git_repo:
+        report.errors.append(
+            "Git repository not detected (or git unavailable); skipped staged scan."
+        )
+        return report
+
+    config_rel: str | None = None
+    if config.config_path is not None:
+        try:
+            config_rel = config.config_path.resolve().relative_to(root_resolved).as_posix()
+        except ValueError:
+            config_rel = None
+
+    sensitive_terms = list(
+        dict.fromkeys([*config.audit.sensitive_terms, *(extra_sensitive_terms or [])])
+    )
+    staged_files = [
+        path for path in list_staged_files(root_resolved)
+        if not _matches_ignore(path, config.audit.ignore_paths)
+    ]
+    report.scanned_files = staged_files
+    findings: list[Finding] = []
+
+    for rel_path in staged_files:
+        if _is_sensitive_filename(rel_path):
+            findings.append(
+                Finding(
+                    category="tracked-secret-file",
+                    severity=Severity.HIGH,
+                    source="git-index",
+                    location=rel_path,
+                    rule="staged-sensitive-filename",
+                    excerpt=Path(rel_path).name.lower(),
+                    recommendation=(
+                        f"Unstage '{rel_path}' with `git reset HEAD -- \"{rel_path}\"` "
+                        "and add it to .gitignore."
+                    ),
+                )
+            )
+
+    for added in iter_staged_added_lines(root_resolved):
+        if _matches_ignore(added.file_path, config.audit.ignore_paths):
+            continue
+        skip_custom = config_rel is not None and added.file_path == config_rel
+        loc_line = f":{added.line}" if added.line is not None else ""
+        findings.extend(
+            _scan_line(
+                added.content,
+                source="staged",
+                location=f"{added.file_path}{loc_line}",
+                sensitive_terms=sensitive_terms,
+                allowed_paths=config.audit.allowed_paths,
+                skip_custom_terms=skip_custom,
+                commit="staged",
+                line_number=added.line,
+            )
+        )
+
+    deduped = _dedupe_findings(findings)
+    deduped.sort(key=lambda item: (-item.severity.rank, item.category, item.location, item.rule))
+    report.findings = deduped
+    report.suggestions = _build_suggestions(deduped, is_repo=True)
+    if baseline_fingerprints:
+        report = apply_baseline(report, baseline_fingerprints)
     return report

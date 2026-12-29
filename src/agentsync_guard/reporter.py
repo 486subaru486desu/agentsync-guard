@@ -62,8 +62,10 @@ def render_audit_report(
             f"{report.scanned_commits} commit(s) | "
             f"High: {report.high_count}, Medium: {report.medium_count}, Low: {report.low_count}"
         ),
-        f"Root: {report.root}",
     ]
+    if report.suppressed_count:
+        header_lines.append(f"Suppressed (baseline): {report.suppressed_count}")
+    header_lines.append(f"Root: {report.root}")
     border_style = {
         "PASS": "green",
         "WARN": "yellow",
@@ -117,6 +119,7 @@ def render_sync_results(
     status_style = {
         "created": "green",
         "updated": "green",
+        "pulled": "green",
         "in-sync": "green",
         "unchanged": "dim",
         "skipped": "dim",
