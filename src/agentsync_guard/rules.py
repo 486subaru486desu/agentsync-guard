@@ -352,3 +352,71 @@ def sync_rules(
             )
 
     return results
+
+
+def pull_rules_from_target(
+    root: Path,
+    config: AppConfig,
+    target_ref: str,
+    *,
+    dry_run: bool = False,
+) -> SyncResult:
+    """Pull edits from a target rule file back into ``config.source``."""
+    target_lower = target_ref.strip().lower()
+    matched_target = next(
+        (item for item in config.targets if item.name.lower() == target_lower),
+        None,
+    )
+    if matched_target is not None:
+        source_file = resolve_safe_relative_path(
+            root, matched_target.path, f"targets.{matched_target.name}.path"
+        )
+        label = matched_target.name
+    else:
+        source_file = resolve_safe_relative_path(root, target_ref, "pull source")
+        label = target_ref.replace("\\", "/")
+
+    if not source_file.is_file():
+        raise ConfigError(f"Pull source file not found: {source_file}")
+
+    dest_path = resolve_safe_relative_path(root, config.source, "source")
+    raw_input = source_file.read_text(encoding="utf-8-sig")
+    cleaned_body = strip_managed_and_frontmatter(raw_input)
+    if not cleaned_body.strip():
+        raise ConfigError(f"Pull source file has no rule content: {source_file}")
+
+    existing_body = (
+        normalize_newlines(dest_path.read_text(encoding="utf-8-sig"))
+        if dest_path.is_file()
+        else ""
+    )
+    display_dest = config.source.replace("\\", "/")
+
+    if existing_body == cleaned_body:
+        return SyncResult(
+            name=label,
+            path=display_dest,
+            status="unchanged",
+            message=f"{display_dest} already matches {source_file.name}.",
+        )
+
+    diff = make_unified_diff(existing_body, cleaned_body, display_dest)
+    if dry_run:
+        return SyncResult(
+            name=label,
+            path=display_dest,
+            status="dry-run",
+            diff=diff,
+            message=f"Would pull rules from {source_file.name} into {display_dest}.",
+        )
+
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    with dest_path.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(cleaned_body)
+    return SyncResult(
+        name=label,
+        path=display_dest,
+        status="pulled",
+        diff=diff,
+        message=f"Pulled rules from {source_file.name} into {display_dest}.",
+    )

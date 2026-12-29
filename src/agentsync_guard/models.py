@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any
@@ -37,9 +38,27 @@ class Finding:
     commit: str | None = None
     line: int | None = None
 
+    def fingerprint(self) -> str:
+        """Compute a stable SHA-256 fingerprint suitable for baseline suppression.
+
+        For workspace file findings, line numbers are omitted so unrelated edits
+        above a finding do not invalidate the baseline entry.
+        """
+        loc_no_line = (
+            self.location.rsplit(":", 1)[0] if self.line is not None else self.location
+        )
+        if self.category == "git-email":
+            identity = f"{self.category}|{self.rule}|{self.excerpt.lower()}"
+        elif self.source == "git-history" and self.commit:
+            identity = f"{self.category}|{self.rule}|{self.commit}|{loc_no_line}|{self.excerpt}"
+        else:
+            identity = f"{self.category}|{self.rule}|{self.source}|{loc_no_line}|{self.excerpt}"
+        return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["severity"] = self.severity.value
+        data["fingerprint"] = self.fingerprint()
         return data
 
 
@@ -54,6 +73,8 @@ class AuditReport:
     findings: list[Finding] = field(default_factory=list)
     suggestions: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    suppressed_count: int = 0
+    mode: str = "audit"
 
     def count_by_severity(self, severity: Severity) -> int:
         return sum(1 for item in self.findings if item.severity == severity)
@@ -86,10 +107,12 @@ class AuditReport:
     def to_dict(self) -> dict[str, Any]:
         return {
             "root": self.root,
+            "mode": self.mode,
             "is_git_repo": self.is_git_repo,
             "verdict": self.verdict,
             "scanned_files": self.scanned_files,
             "scanned_commits": self.scanned_commits,
+            "suppressed_count": self.suppressed_count,
             "summary": {
                 "high": self.high_count,
                 "medium": self.medium_count,
@@ -104,10 +127,10 @@ class AuditReport:
 
 @dataclass(frozen=True)
 class SyncResult:
-    """Outcome for a single rule target during sync."""
+    """Outcome for a single rule target during sync, status, or pull."""
 
     name: str
     path: str
-    status: str  # created, updated, unchanged, conflict, skipped, dry-run
+    status: str
     diff: str = ""
     message: str = ""

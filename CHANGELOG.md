@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-29
+
+### Added
+- Bidirectional rule sync with `agentsync-guard pull <target-or-path>`: pulls edits back into `.agents/rules.md` (stripping managed headers and frontmatter) with `--dry-run` diff preview and pre-pull privacy checks.
+- Fast staged-diff scanning (`audit --staged`) inspecting only newly added staged lines and staged sensitive filenames; `hook install` now defaults to `--staged`.
+- Safe remediation planning (`agentsync-guard clean-plan`) generating step-by-step backup, credential rotation, `git rm --cached`, `git filter-repo --mailmap`, and `--replace-text` commands, plus idempotent `--fix-gitignore`.
+- Baseline suppression (`audit --write-baseline` / `--baseline`) storing redacted SHA-256 fingerprints so CI only blocks newly introduced findings.
+- SARIF 2.1.0 output (`audit --sarif`) for GitHub Code Scanning integration.
+- Reusable Composite GitHub Action (`action.yml`) for one-step `audit` and `status` checks in CI.
+
 ## [0.2.0] - 2026-12-29
 
 ### Added

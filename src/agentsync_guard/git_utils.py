@@ -29,7 +29,7 @@ class CommitMeta:
 
 @dataclass(frozen=True)
 class AddedLine:
-    """One added line inside a git commit patch."""
+    """One added line inside a git commit or staged diff."""
 
     commit: str
     short_hash: str
@@ -121,6 +121,14 @@ def list_tracked_files(root: Path) -> list[str]:
     return [item.replace("\\", "/") for item in proc.stdout.split("\x00") if item]
 
 
+def list_staged_files(root: Path) -> list[str]:
+    """Return added, copied, modified, or renamed files staged in the Git index."""
+    proc = _run_git(root, ["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"])
+    if proc is None or proc.returncode != 0:
+        return []
+    return [item.replace("\\", "/") for item in proc.stdout.split("\x00") if item]
+
+
 def get_commit_metadata(root: Path, *, max_commits: int | None = None) -> list[CommitMeta]:
     """Read author and committer metadata for commits reachable from any ref."""
     if not has_commits(root):
@@ -166,39 +174,22 @@ def _clean_diff_path(raw_path: str) -> str:
     return path.replace("\\", "/")
 
 
-def iter_added_lines(root: Path, *, max_commits: int | None = None) -> list[AddedLine]:
-    """Extract added lines from commit patches across refs.
-
-    Binary diffs are skipped. Uses ``--no-ext-diff`` and ``--no-color`` for stability.
-    """
-    if not has_commits(root):
-        return []
-
-    marker = f"AGENTSYNC_COMMIT{_FMT_FIELD_SEP}%H{_FMT_FIELD_SEP}%h"
-    args = [
-        "log",
-        "--all",
-        "--no-color",
-        "--no-ext-diff",
-        "-p",
-        "-U0",
-        f"--format={marker}",
-    ]
-    if max_commits is not None:
-        args.extend(["-n", str(max_commits)])
-    proc = _run_git(root, args)
-    if proc is None or proc.returncode != 0:
-        return []
-
+def _parse_unified_added_lines(
+    diff_text: str,
+    *,
+    default_commit: str = "",
+    default_short: str = "",
+    marker_prefix: str | None = None,
+) -> list[AddedLine]:
     added: list[AddedLine] = []
-    current_commit = ""
-    current_short = ""
+    current_commit = default_commit
+    current_short = default_short
     current_file = ""
     next_line: int | None = None
     in_hunk = False
 
-    for raw_line in proc.stdout.splitlines():
-        if raw_line.startswith(f"AGENTSYNC_COMMIT{_FIELD_SEP}"):
+    for raw_line in diff_text.splitlines():
+        if marker_prefix and raw_line.startswith(marker_prefix):
             parts = raw_line.split(_FIELD_SEP)
             if len(parts) == 3:
                 current_commit = parts[1]
@@ -258,3 +249,34 @@ def iter_added_lines(root: Path, *, max_commits: int | None = None) -> list[Adde
                 next_line = None
 
     return added
+
+
+def iter_added_lines(root: Path, *, max_commits: int | None = None) -> list[AddedLine]:
+    """Extract added lines from commit patches across refs."""
+    if not has_commits(root):
+        return []
+
+    marker = f"AGENTSYNC_COMMIT{_FMT_FIELD_SEP}%H{_FMT_FIELD_SEP}%h"
+    args = [
+        "log",
+        "--all",
+        "--no-color",
+        "--no-ext-diff",
+        "-p",
+        "-U0",
+        f"--format={marker}",
+    ]
+    if max_commits is not None:
+        args.extend(["-n", str(max_commits)])
+    proc = _run_git(root, args)
+    if proc is None or proc.returncode != 0:
+        return []
+    return _parse_unified_added_lines(proc.stdout, marker_prefix=f"AGENTSYNC_COMMIT{_FIELD_SEP}")
+
+
+def iter_staged_added_lines(root: Path) -> list[AddedLine]:
+    """Extract added lines from currently staged changes in the Git index."""
+    proc = _run_git(root, ["diff", "--cached", "--no-color", "--no-ext-diff", "-U0"])
+    if proc is None or proc.returncode != 0:
+        return []
+    return _parse_unified_added_lines(proc.stdout, default_commit="staged", default_short="staged")
