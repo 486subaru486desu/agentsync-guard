@@ -69,10 +69,10 @@ Requires **Python 3.10+** and `git` (optional, required for Git history checks a
 
 ```bash
 # Quick install from GitHub with uv (recommended)
-uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.5.0
+uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.6.0
 
 # Or with pipx
-pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.5.0
+pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.6.0
 
 # Or editable install for development
 git clone https://github.com/486subaru486desu/agentsync-guard.git
@@ -95,6 +95,7 @@ agentsync-guard init
 agentsync-guard init --all-presets
 
 # Pick a starter rule template (default | python | ts | fullstack)
+agentsync-guard presets
 agentsync-guard init --template python
 
 # Migrate an existing AGENTS.md into .agents/rules.md
@@ -176,6 +177,8 @@ agentsync-guard mcp-audit --json
 
 ### 6. Run the unified workspace doctor
 
+![agentsync-guard doctor dashboard](assets/doctor.svg)
+
 ```bash
 agentsync-guard doctor
 agentsync-guard doctor --all --strict
@@ -201,7 +204,7 @@ Existing custom `pre-commit` hooks are never overwritten or deleted unless you p
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: 486subaru486desu/agentsync-guard@v0.5.0
+- uses: 486subaru486desu/agentsync-guard@v0.6.0
   with:
     mode: both        # audit | status | both
     args: --all --strict

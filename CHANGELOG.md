@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-29
+
+### Added
+- `agentsync-guard presets` command listing all 11 built-in AI assistant presets and 4 starter rule templates.
+- `audit --github-summary` option appending a compact redacted Markdown summary table to `GITHUB_STEP_SUMMARY`.
+- Marketplace-ready `action.yml` with unique name, `working-directory`, `mcp-audit`/`doctor` modes, structured outputs (`verdict`, `high-count`, `medium-count`, `low-count`, `sarif-file`), and automatic `GITHUB_STEP_SUMMARY` integration.
+- `assets/doctor.svg` terminal dashboard illustration embedded in both English and Chinese READMEs.
+- `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1) and `.github/PULL_REQUEST_TEMPLATE.md` bringing GitHub Community Profile health to 100%.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added
