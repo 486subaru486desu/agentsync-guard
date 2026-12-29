@@ -36,10 +36,10 @@
 
 ```bash
 # 使用 uv（推荐）
-uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.5.0
+uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.6.0
 
 # 或使用 pipx
-pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.5.0
+pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.6.0
 ```
 
 ## 快速上手
@@ -65,12 +65,15 @@ agentsync-guard clean-plan --fix-gitignore -o CLEANUP.md
 agentsync-guard hook install
 
 # 6. 校验项目里的 MCP 配置 JSON，或一键跑总览体检
+agentsync-guard presets
 agentsync-guard mcp-audit
 agentsync-guard doctor --all
 
 # 7. 导出离线单文件 HTML 报告（自动适配深浅色）
 agentsync-guard audit --all --html report.html
 ```
+
+![agentsync-guard doctor dashboard](assets/doctor.svg)
 
 ## 模块化拆分与按工具条件段落
 
@@ -92,7 +95,7 @@ agentsync-guard audit --all --html report.html
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: 486subaru486desu/agentsync-guard@v0.5.0
+- uses: 486subaru486desu/agentsync-guard@v0.6.0
   with:
     mode: both
     args: --all --strict

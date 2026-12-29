@@ -1,5 +1,5 @@
-name: "agentsync-guard"
-description: "Sync AI coding assistant rules and run privacy/drift checks on repositories."
+name: "agentsync-guard Rule Sync & Privacy Audit"
+description: "Audit AI assistant rules, Git history, and MCP configs for leaks and check rule sync drift."
 author: "subaru"
 
 branding:
@@ -8,21 +8,46 @@ branding:
 
 inputs:
   mode:
-    description: "Check mode: audit, status, or both."
+    description: "Check mode: audit, status, mcp-audit, doctor, or both (status + audit)."
     required: false
     default: "audit"
   args:
     description: "Extra arguments passed to `agentsync-guard audit`."
     required: false
     default: "--all --strict"
+  working-directory:
+    description: "Repository directory to inspect."
+    required: false
+    default: "."
   sarif-file:
-    description: "Optional output path for SARIF 2.1.0 report when mode includes audit."
+    description: "Optional output path for a SARIF 2.1.0 report when mode includes audit."
     required: false
     default: ""
+  write-summary:
+    description: "Append a Markdown summary table to GITHUB_STEP_SUMMARY when available."
+    required: false
+    default: "true"
   python-version:
-    description: "Python version used to run agentsync-guard."
+    description: "Python version used to install and run agentsync-guard."
     required: false
     default: "3.12"
+
+outputs:
+  verdict:
+    description: "Overall audit verdict (PASS, WARN, or FAIL) when mode includes audit."
+    value: ${{ steps.audit.outputs.verdict }}
+  high-count:
+    description: "Number of high-severity findings."
+    value: ${{ steps.audit.outputs.high_count }}
+  medium-count:
+    description: "Number of medium-severity findings."
+    value: ${{ steps.audit.outputs.medium_count }}
+  low-count:
+    description: "Number of low-severity findings."
+    value: ${{ steps.audit.outputs.low_count }}
+  sarif-file:
+    description: "Path to the generated SARIF file, if requested."
+    value: ${{ steps.audit.outputs.sarif_file }}
 
 runs:
   using: "composite"
@@ -39,19 +64,76 @@ runs:
     - name: Run drift status check
       if: inputs.mode == 'status' || inputs.mode == 'both'
       shell: bash
+      working-directory: ${{ inputs.working-directory }}
       run: agentsync-guard status
 
+    - name: Run MCP config audit
+      if: inputs.mode == 'mcp-audit'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: agentsync-guard mcp-audit
+
+    - name: Run workspace doctor
+      if: inputs.mode == 'doctor'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: agentsync-guard doctor --all
+
     - name: Run privacy audit
+      id: audit
       if: inputs.mode == 'audit' || inputs.mode == 'both'
       shell: bash
+      working-directory: ${{ inputs.working-directory }}
       env:
         ASG_ARGS: ${{ inputs.args }}
         ASG_SARIF: ${{ inputs.sarif-file }}
+        ASG_WRITE_SUMMARY: ${{ inputs.write-summary }}
       run: |
+        set +e
+        JSON_TMP="$(mktemp)"
+        # shellcheck disable=SC2086
+        agentsync-guard audit $ASG_ARGS --json > "$JSON_TMP"
+        AUDIT_EXIT=$?
+        set -e
+
+        python - "$JSON_TMP" "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY" "$ASG_WRITE_SUMMARY" <<'PY'
+        import json, sys
+        json_path, out_path, summary_path, write_summary = sys.argv[1:5]
+        try:
+            data = json.load(open(json_path, encoding="utf-8"))
+        except Exception:
+            data = {"verdict": "FAIL", "summary": {"high": 0, "medium": 0, "low": 0}, "findings": []}
+        s = data.get("summary", {})
+        with open(out_path, "a", encoding="utf-8") as fh:
+            fh.write(f"verdict={data.get('verdict', 'UNKNOWN')}\n")
+            fh.write(f"high_count={s.get('high', 0)}\n")
+            fh.write(f"medium_count={s.get('medium', 0)}\n")
+            fh.write(f"low_count={s.get('low', 0)}\n")
+        if write_summary == "true" and summary_path:
+            lines = [
+                f"### agentsync-guard audit: **{data.get('verdict', 'UNKNOWN')}**",
+                "",
+                f"- High: **{s.get('high', 0)}** | Medium: **{s.get('medium', 0)}** | Low: **{s.get('low', 0)}**",
+                f"- Scanned: {len(data.get('scanned_files', []))} file(s), {data.get('scanned_commits', 0)} commit(s)",
+            ]
+            if data.get("findings"):
+                lines.extend(["", "| Severity | Rule | Location | Match |", "| :--- | :--- | :--- | :--- |"])
+                for f in data["findings"][:50]:
+                    lines.append(
+                        f"| {str(f.get('severity', '')).upper()} | `{f.get('rule', '')}` | "
+                        f"`{f.get('location', '')}` | `{f.get('excerpt', '')}` |"
+                    )
+            with open(summary_path, "a", encoding="utf-8") as sfh:
+                sfh.write("\n".join(lines) + "\n")
+        PY
+
         if [ -n "$ASG_SARIF" ]; then
+          set +e
           # shellcheck disable=SC2086
           agentsync-guard audit $ASG_ARGS --sarif > "$ASG_SARIF"
-        else
-          # shellcheck disable=SC2086
-          agentsync-guard audit $ASG_ARGS
+          set -e
+          echo "sarif_file=$ASG_SARIF" >> "$GITHUB_OUTPUT"
         fi
+
+        rm -f "$JSON_TMP"
+        exit "$AUDIT_EXIT"

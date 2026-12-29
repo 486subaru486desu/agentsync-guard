@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="310" viewBox="0 0 880 310" role="img" aria-label="agentsync-guard doctor dashboard showing git email, rule sync, pre-commit hook, privacy audit, and MCP config health">
+  <defs>
+    <style>
+      .mono { font-family: "JetBrains Mono", "Cascadia Mono", "Fira Code", Consolas, Menlo, monospace; font-size: 13.5px; }
+      .title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 13px; fill: #9aa4b2; font-weight: 500; }
+      .muted { fill: #7d8590; }
+      .fg { fill: #e6edf3; }
+      .green { fill: #3fb950; }
+      .yellow { fill: #d29922; }
+      .cyan { fill: #58a6ff; }
+      .bold { font-weight: 700; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="880" height="310" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+  <rect x="0" y="0" width="880" height="40" rx="12" fill="#161b22"/>
+  <rect x="0" y="28" width="880" height="12" fill="#161b22"/>
+  <line x1="0" y1="40" x2="880" y2="40" stroke="#30363d" stroke-width="1"/>
+
+  <circle cx="22" cy="20" r="6" fill="#ff5f56"/>
+  <circle cx="42" cy="20" r="6" fill="#ffbd2e"/>
+  <circle cx="62" cy="20" r="6" fill="#27c93f"/>
+  <text x="440" y="24" text-anchor="middle" class="title">agentsync-guard doctor — unified workspace health check</text>
+
+  <g class="mono" transform="translate(24, 68)">
+    <text y="0"><tspan class="green bold">$</tspan><tspan class="fg"> agentsync-guard doctor --all</tspan></text>
+
+    <text y="28" class="green">+---------------------------- agentsync-guard doctor ----------------------------+</text>
+    <text y="48"><tspan class="green">|</tspan><tspan class="fg"> Overall: </tspan><tspan class="green bold">PASS</tspan><tspan class="fg"> | Fail: 0, Warn: 0                                               </tspan><tspan class="green">|</tspan></text>
+    <text y="68"><tspan class="green">|</tspan><tspan class="fg"> Root: ./my-ai-project                                                          </tspan><tspan class="green">|</tspan></text>
+    <text y="88" class="green">+--------------------------------------------------------------------------------+</text>
+
+    <text y="114" class="muted">+-----------------+--------+-----------------------------------------------------+------------+</text>
+    <text y="134" class="fg bold">| Area            | Status | Summary                                             | Next Step  |</text>
+    <text y="154" class="muted">+-----------------+--------+-----------------------------------------------------+------------+</text>
+    <text y="174"><tspan class="muted">|</tspan><tspan class="fg"> git-email       </tspan><tspan class="muted">|</tspan><tspan class="green bold"> PASS   </tspan><tspan class="muted">|</tspan><tspan class="fg"> Safe noreply commit email configured                </tspan><tspan class="muted">|            |</tspan></text>
+    <text y="194"><tspan class="muted">|</tspan><tspan class="fg"> rules-sync      </tspan><tspan class="muted">|</tspan><tspan class="green bold"> PASS   </tspan><tspan class="muted">|</tspan><tspan class="fg"> All 7 configured rule target(s) are in sync         </tspan><tspan class="muted">|            |</tspan></text>
+    <text y="214"><tspan class="muted">|</tspan><tspan class="fg"> pre-commit-hook </tspan><tspan class="muted">|</tspan><tspan class="green bold"> PASS   </tspan><tspan class="muted">|</tspan><tspan class="fg"> Managed staged pre-commit privacy hook is installed </tspan><tspan class="muted">|            |</tspan></text>
+    <text y="234"><tspan class="muted">|</tspan><tspan class="fg"> privacy-audit   </tspan><tspan class="muted">|</tspan><tspan class="green bold"> PASS   </tspan><tspan class="muted">|</tspan><tspan class="fg"> 39 file(s), 8 commit(s) | High: 0, Med: 0, Low: 0   </tspan><tspan class="muted">|            |</tspan></text>
+    <text y="254"><tspan class="muted">|</tspan><tspan class="fg"> mcp-config      </tspan><tspan class="muted">|</tspan><tspan class="cyan bold"> INFO   </tspan><tspan class="muted">|</tspan><tspan class="fg"> 1 MCP file(s) validated, 0 issues found             </tspan><tspan class="muted">|            |</tspan></text>
+    <text y="274" class="muted">+-----------------+--------+-----------------------------------------------------+------------+</text>
+  </g>
+</svg>

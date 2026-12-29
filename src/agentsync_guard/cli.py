@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import Annotated
 
 import typer
+from rich import box
+from rich.table import Table
 
 from agentsync_guard import __version__
 from agentsync_guard.audit import load_sensitive_terms_file, run_audit, run_staged_audit
@@ -15,6 +18,7 @@ from agentsync_guard.clean_plan import build_clean_plan, fix_gitignore
 from agentsync_guard.config import (
     BUILTIN_PRESETS,
     DEFAULT_CONFIG_NAME,
+    DEFAULT_ENABLED_PRESETS,
     ConfigError,
     load_config,
     parse_severity_or_none,
@@ -33,6 +37,7 @@ from agentsync_guard.rules import (
     sync_rules,
 )
 from agentsync_guard.sarif import render_sarif_json
+from agentsync_guard.summary import append_markdown_summary
 from agentsync_guard.templates import RULE_TEMPLATES, build_config_yaml
 
 app = typer.Typer(
@@ -79,6 +84,34 @@ def main(
 def version() -> None:
     """Show installed agentsync-guard version."""
     typer.echo(f"agentsync-guard {__version__}")
+
+
+@app.command()
+def presets() -> None:
+    """List built-in AI assistant rule presets and starter templates."""
+    console = make_console()
+    preset_table = Table(
+        title="Built-in Presets",
+        box=box.ASCII,
+        show_header=True,
+        header_style="bold",
+    )
+    preset_table.add_column("Preset", no_wrap=True)
+    preset_table.add_column("Output Path")
+    preset_table.add_column("Default", no_wrap=True)
+    preset_table.add_column("Notes")
+
+    defaults = set(DEFAULT_ENABLED_PRESETS)
+    for name, spec in BUILTIN_PRESETS.items():
+        notes = "Includes YAML frontmatter" if spec.frontmatter else ""
+        preset_table.add_row(
+            name,
+            spec.path,
+            "yes" if name in defaults else "no",
+            notes,
+        )
+    console.print(preset_table)
+    console.print(f"\nStarter templates (`init --template`): {', '.join(RULE_TEMPLATES.keys())}")
 
 
 @app.command()
@@ -538,6 +571,13 @@ def audit(
         Path | None,
         typer.Option("--html", help="Export a self-contained offline HTML report to this path."),
     ] = None,
+    github_summary: Annotated[
+        bool,
+        typer.Option(
+            "--github-summary",
+            help="Append a Markdown summary table to GITHUB_STEP_SUMMARY when set.",
+        ),
+    ] = False,
 ) -> None:
     """Scan rule files, staged diffs, git history, emails, paths, and .gitignore."""
     console = make_console()
@@ -590,6 +630,11 @@ def audit(
         write_html_report(report, html_output)
         if not as_json and not as_sarif:
             console.print(f"[green][OK][/green] HTML report written to {html_output}")
+
+    if github_summary:
+        summary_target = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+        if summary_target:
+            append_markdown_summary(report, Path(summary_target))
 
     if as_sarif:
         sys.stdout.write(render_sarif_json(report))
