@@ -42,6 +42,10 @@ BUILTIN_PRESETS: dict[str, PresetSpec] = {
         path=".cursor/rules/agentsync.mdc",
         frontmatter=CURSOR_MDC_FRONTMATTER,
     ),
+    "cline": PresetSpec(path=".clinerules"),
+    "opencode": PresetSpec(path="OPENCODE.md"),
+    "roo": PresetSpec(path=".roorules"),
+    "aider": PresetSpec(path="CONVENTIONS.md"),
 }
 
 DEFAULT_ENABLED_PRESETS: tuple[str, ...] = ("codex", "gemini", "claude", "cursor")

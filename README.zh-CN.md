@@ -1,0 +1,108 @@
+# agentsync-guard
+
+[English](README.md) | **简体中文**
+
+在 **Codex**、**Gemini CLI**、**Claude Code**、**Cursor**、**GitHub Copilot**、**Windsurf**、**Cline**、**OpenCode**、**Roo Code** 与 **Aider** 之间双向同步 AI 编程规则——并内置**开源前隐私安检**与**本地 MCP 配置体检**。
+
+[![CI](https://github.com/486subaru486desu/agentsync-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/486subaru486desu/agentsync-guard/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/486subaru486desu/agentsync-guard)](https://github.com/486subaru486desu/agentsync-guard/releases)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+![agentsync-guard terminal demo](assets/demo.svg)
+
+## 核心痛点
+
+同时混用多款 AI 编程助手时，常见两个麻烦：
+1. 规则文件分散（`AGENTS.md`、`GEMINI.md`、`CLAUDE.md`、`.cursorrules`、`.github/copilot-instructions.md`……），改一次要复制多份；
+2. 仓库公开或同步时，容易不小心把 **API Key / Token**、**Git 历史里的私人邮箱**、**Windows/macOS 本机绝对路径**、**旧账号名 / 内部代号**，甚至 **MCP 配置里的硬编码密钥**一起推上公网。
+
+`agentsync-guard` 用一个轻量跨平台 CLI 把这些问题一次性解决：
+
+| 命令 | 作用 |
+| :--- | :--- |
+| `init` | 初始化 `agentsync.yaml` 和 `.agents/rules.md`（支持 `--preset`、`--all-presets`、`--from` 导入已有规则） |
+| `sync` / `pull` | 双向同步规则、检测手动修改冲突、`--dry-run` 预览 diff，并在同步/拉回前默认做隐私安检 |
+| `status` | 只读检查各目标文件状态（`IN-SYNC` / `OUTDATED` / `MISSING` / `UNMANAGED` / `MODIFIED`） |
+| `audit` | 扫描规则文件、暂存区（`--staged`）、`.gitignore`、已跟踪敏感文件与全量 Git 历史；支持 `--json`、`--sarif`、`--baseline` |
+| `clean-plan` | 生成可直接复制执行的安全清理步骤（备份、`git rm --cached`、`git filter-repo --mailmap`、`--fix-gitignore`） |
+| `hook` | 安全安装 / 卸载 / 查看 Git `pre-commit` 隐私拦截钩子（默认毫秒级 `--staged` 模式，绝不擅自覆盖已有钩子） |
+| `mcp-audit` | 校验项目内 MCP JSON 配置文件语法、可执行命令是否存在于 `PATH`、硬编码密钥与本机路径 |
+
+## 安装
+
+需要 **Python 3.10+**（`git` 可选，用于历史扫描、`--staged` 与 `hook`）。
+
+```bash
+# 使用 uv（推荐）
+uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.4.0
+
+# 或使用 pipx
+pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.4.0
+```
+
+## 快速上手
+
+```bash
+# 1. 初始化或从已有规则迁移
+agentsync-guard init --from AGENTS.md --all-presets
+
+# 2. 预览 diff 并同步（默认带前置隐私安检）
+agentsync-guard sync --dry-run
+agentsync-guard sync
+
+# 3. 如果在 Codex 里改了 AGENTS.md，一键反向拉回公共源再分发
+agentsync-guard pull codex --dry-run
+agentsync-guard pull codex
+agentsync-guard sync
+
+# 4. 开源前全量隐私体检（无需 agentsync.yaml 也可独立运行）
+agentsync-guard audit --all -s old-handle --sensitive-file .agentsync.terms.local
+agentsync-guard clean-plan --fix-gitignore -o CLEANUP.md
+
+# 5. 安装 Git 提交前自动拦截钩子（默认只扫暂存区，极快）
+agentsync-guard hook install
+
+# 6. 校验项目里的 MCP 配置 JSON
+agentsync-guard mcp-audit
+```
+
+## 模块化拆分与按工具条件段落
+
+在 `.agents/rules.md` 中支持安全相对路径引用和条件输出（对普通 Markdown 阅读完全无干扰）：
+
+```markdown
+<!-- @include .agents/rules.d/security.md -->
+
+<!-- @only codex,claude -->
+提交改动前优先执行 `pytest -q`。
+<!-- @endonly -->
+
+<!-- @exclude cursor -->
+总结修改时优先给出精简 diff。
+<!-- @endexclude -->
+```
+
+## GitHub Actions 一行接入
+
+```yaml
+- uses: actions/checkout@v4
+- uses: 486subaru486desu/agentsync-guard@v0.4.0
+  with:
+    mode: both
+    args: --all --strict
+```
+
+## Windows 与编码兼容性
+
+- 所有文件读写强制 UTF-8，支持中文文件名与 CRLF/LF 归一化哈希（避免 `core.autocrlf=true` 误报冲突）。
+- 终端表格使用 ASCII 安全框线，避免 Windows PowerShell 5.1（CP936/GBK）乱码或 `UnicodeEncodeError`。
+- 所有扫描报告均自动脱敏，绝不把完整密钥或自定义敏感词明文回显到终端/JSON/SARIF 日志中。
+
+## 隐私提醒
+
+请**不要**把真实的旧账号名、内部代号或私人邮箱提交进公开仓库的 `agentsync.yaml`。建议通过 `--sensitive` 参数或已加入 `.gitignore` 的 `--sensitive-file` 传入。
+
+## 许可证
+
+[MIT](LICENSE)
