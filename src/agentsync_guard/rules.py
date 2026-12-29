@@ -21,6 +21,66 @@ _MANAGED_HEADER_RE = re.compile(
     r"|#\s*agentsync-guard:managed\b(?P<hash_attrs>.*))\n?"
 )
 _SHA_ATTR_RE = re.compile(r'sha256="([0-9a-fA-F]{12,64})"')
+_INCLUDE_RE = re.compile(r"^[ \t]*<!--\s*@include\s+([^>]+?)\s*-->[ \t]*$", re.MULTILINE)
+_ONLY_BLOCK_RE = re.compile(
+    r"<!--\s*@only\s+([^>]+?)\s*-->(.*?)<!--\s*@endonly\s*-->\n?",
+    re.DOTALL,
+)
+_EXCLUDE_BLOCK_RE = re.compile(
+    r"<!--\s*@exclude\s+([^>]+?)\s*-->(.*?)<!--\s*@endexclude\s*-->\n?",
+    re.DOTALL,
+)
+_MAX_INCLUDE_DEPTH = 5
+
+
+def _expand_includes(
+    root: Path,
+    text: str,
+    *,
+    seen: set[Path],
+    depth: int = 0,
+) -> str:
+    """Expand ``<!-- @include path/to/file.md -->`` safely inside ``root``."""
+    if depth > _MAX_INCLUDE_DEPTH:
+        raise ConfigError(f"@include nesting exceeded maximum depth ({_MAX_INCLUDE_DEPTH}).")
+
+    def _replace(match: re.Match[str]) -> str:
+        rel_ref = match.group(1).strip().strip('"').strip("'")
+        inc_path = resolve_safe_relative_path(root, rel_ref, "@include")
+        if inc_path in seen:
+            raise ConfigError(f"Circular @include detected: {rel_ref}")
+        if not inc_path.is_file():
+            raise ConfigError(f"@include file not found: {rel_ref}")
+        inc_text = normalize_newlines(inc_path.read_text(encoding="utf-8-sig")).strip()
+        next_seen = seen | {inc_path}
+        return _expand_includes(root, inc_text, seen=next_seen, depth=depth + 1)
+
+    return _INCLUDE_RE.sub(_replace, text)
+
+
+def _apply_conditional_blocks(text: str, target_name: str) -> str:
+    """Filter ``@only`` and ``@exclude`` target-specific rule blocks."""
+    target_key = target_name.strip().lower()
+
+    def _parse_targets(raw: str) -> set[str]:
+        return {item.strip().lower() for item in raw.split(",") if item.strip()}
+
+    def _only_sub(match: re.Match[str]) -> str:
+        allowed = _parse_targets(match.group(1))
+        if target_key in allowed:
+            return match.group(2).strip("\n") + "\n"
+        return ""
+
+    def _exclude_sub(match: re.Match[str]) -> str:
+        excluded = _parse_targets(match.group(1))
+        if target_key in excluded:
+            return ""
+        return match.group(2).strip("\n") + "\n"
+
+    filtered = _ONLY_BLOCK_RE.sub(_only_sub, text)
+    filtered = _EXCLUDE_BLOCK_RE.sub(_exclude_sub, filtered)
+    # Collapse excessive blank lines left by removed blocks.
+    return re.sub(r"\n{3,}", "\n\n", filtered).strip()
 
 
 def normalize_newlines(text: str) -> str:
@@ -88,7 +148,13 @@ def render_target_content(
     if target.header:
         sections.append(normalize_newlines(target.header).strip())
 
-    cleaned_source = normalize_newlines(source_body).strip()
+    source_path = resolve_safe_relative_path(root, source_rel, "source")
+    expanded = _expand_includes(
+        root,
+        normalize_newlines(source_body),
+        seen={source_path},
+    )
+    cleaned_source = _apply_conditional_blocks(expanded, target.name)
     if cleaned_source:
         sections.append(cleaned_source)
 

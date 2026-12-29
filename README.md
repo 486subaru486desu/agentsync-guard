@@ -1,6 +1,8 @@
 # agentsync-guard
 
-Sync AI coding assistant rules across **Codex**, **Gemini CLI**, **Claude Code**, **Cursor**, **GitHub Copilot**, and **Windsurf** — with a built-in privacy auditor that checks your rule files, `.gitignore`, and full Git history before you sync or publish.
+**English** | [简体中文](README.zh-CN.md)
+
+Sync AI coding assistant rules across **Codex**, **Gemini CLI**, **Claude Code**, **Cursor**, **GitHub Copilot**, **Windsurf**, **Cline**, **OpenCode**, **Roo Code**, and **Aider** — with built-in privacy auditing and local MCP config checks.
 
 [![CI](https://github.com/486subaru486desu/agentsync-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/486subaru486desu/agentsync-guard/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/486subaru486desu/agentsync-guard)](https://github.com/486subaru486desu/agentsync-guard/releases)
@@ -26,6 +28,7 @@ Developers who switch between AI coding tools end up maintaining near-identical 
 4. **`audit`** — Scan rule files, staged diffs (`--staged`), `.gitignore`, tracked sensitive filenames, and Git history. Supports `--json`, `--sarif`, and `--baseline`.
 5. **`clean-plan`** — Generate safe, copy-pasteable cleanup commands (backup, mailmap, `git filter-repo`, `--fix-gitignore`) without rewriting history automatically.
 6. **`hook`** — Install, inspect, or remove a managed Git `pre-commit` hook (defaults to fast `--staged` mode).
+7. **`mcp-audit`** — Validate project MCP JSON configs for syntax errors, missing binaries on `PATH`, hardcoded secrets, and local paths.
 
 ## Built-in Presets
 
@@ -38,6 +41,26 @@ Developers who switch between AI coding tools end up maintaining near-identical 
 | `copilot` | `.github/copilot-instructions.md` | Optional | GitHub Copilot |
 | `windsurf` | `.windsurfrules` | Optional | Windsurf |
 | `cursor-mdc` | `.cursor/rules/agentsync.mdc` | Optional | Includes YAML frontmatter (`alwaysApply: true`) |
+| `cline` | `.clinerules` | Optional | Cline |
+| `opencode` | `OPENCODE.md` | Optional | OpenCode |
+| `roo` | `.roorules` | Optional | Roo Code |
+| `aider` | `CONVENTIONS.md` | Optional | Aider |
+
+### Modular Includes & Per-Tool Conditional Blocks
+
+Inside `.agents/rules.md`, reuse snippets and tailor guidance per assistant without duplicating files:
+
+```markdown
+<!-- @include .agents/rules.d/security.md -->
+
+<!-- @only codex,claude -->
+Prefer running `pytest -q` before proposing a patch.
+<!-- @endonly -->
+
+<!-- @exclude cursor -->
+Use concise terminal diffs when summarizing edits.
+<!-- @endexclude -->
+```
 
 ## Installation
 
@@ -45,10 +68,10 @@ Requires **Python 3.10+** and `git` (optional, required for Git history checks a
 
 ```bash
 # Quick install from GitHub with uv (recommended)
-uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.3.0
+uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.4.0
 
 # Or with pipx
-pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.3.0
+pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.4.0
 
 # Or editable install for development
 git clone https://github.com/486subaru486desu/agentsync-guard.git
@@ -138,6 +161,14 @@ agentsync-guard hook install            # Fast --staged check on every commit
 agentsync-guard hook install --all      # All repository text files
 agentsync-guard hook status
 agentsync-guard hook uninstall
+
+### 5. Validate project MCP configuration files
+
+```bash
+agentsync-guard mcp-audit
+agentsync-guard mcp-audit --file .cursor/mcp.json --strict
+agentsync-guard mcp-audit --json
+```
 ```
 
 Existing custom `pre-commit` hooks are never overwritten or deleted unless you pass `--force`.
@@ -157,7 +188,7 @@ Existing custom `pre-commit` hooks are never overwritten or deleted unless you p
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: 486subaru486desu/agentsync-guard@v0.3.0
+- uses: 486subaru486desu/agentsync-guard@v0.4.0
   with:
     mode: both        # audit | status | both
     args: --all --strict

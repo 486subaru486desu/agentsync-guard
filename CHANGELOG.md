@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-29
+
+### Added
+- `agentsync-guard mcp-audit` command validating project MCP JSON configs (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`, `claude_desktop_config.json`) for JSON syntax errors, missing command binaries, hardcoded credentials, and local paths (supports `--file`, `--no-commands`, `--json`, `--sarif`, `--strict`).
+- Modular rule composition via `<!-- @include path/to/snippet.md -->` (with path-traversal and circular-include guards).
+- Target-specific conditional rule blocks via `<!-- @only codex,claude --> ... <!-- @endonly -->` and `<!-- @exclude cursor --> ... <!-- @endexclude -->`.
+- Four additional built-in presets: `cline` (`.clinerules`), `opencode` (`OPENCODE.md`), `roo` (`.roorules`), and `aider` (`CONVENTIONS.md`) — 11 presets total.
+- Simplified Chinese README (`README.zh-CN.md`) linked from `README.md`.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added

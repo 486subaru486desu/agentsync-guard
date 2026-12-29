@@ -21,6 +21,7 @@ from agentsync_guard.config import (
     resolve_safe_relative_path,
 )
 from agentsync_guard.hooks import HookError, hook_status, install_hook, uninstall_hook
+from agentsync_guard.mcp_audit import run_mcp_audit
 from agentsync_guard.models import Severity
 from agentsync_guard.reporter import make_console, render_audit_report, render_sync_results
 from agentsync_guard.rules import (
@@ -653,6 +654,89 @@ def clean_plan(
         console.print(f"[green][OK][/green] Cleanup plan written to {output}")
     else:
         sys.stdout.write(plan_md)
+
+
+@app.command("mcp-audit")
+def mcp_audit(
+    path: Annotated[
+        Path,
+        typer.Argument(help="Project directory containing MCP config files."),
+    ] = Path("."),
+    config_file: Annotated[
+        Path | None,
+        typer.Option("--config", "-c", help="Optional path to agentsync.yaml."),
+    ] = None,
+    files: Annotated[
+        list[Path] | None,
+        typer.Option("--file", "-f", help="Explicit MCP JSON config file to check. Repeatable."),
+    ] = None,
+    no_commands: Annotated[
+        bool,
+        typer.Option("--no-commands", help="Skip checking whether MCP command binaries exist."),
+    ] = False,
+    sensitive: Annotated[
+        list[str] | None,
+        typer.Option("--sensitive", "-s", help="Custom sensitive term to flag. Repeatable."),
+    ] = None,
+    fail_on: Annotated[
+        str,
+        typer.Option("--fail-on", help="Exit with code 1 at or above this severity."),
+    ] = "high",
+    strict: Annotated[
+        bool,
+        typer.Option("--strict", help="Exit with code 1 on any finding."),
+    ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emit machine-readable JSON report."),
+    ] = False,
+    as_sarif: Annotated[
+        bool,
+        typer.Option("--sarif", help="Emit SARIF 2.1.0 JSON report."),
+    ] = False,
+) -> None:
+    """Validate local MCP JSON configs for syntax errors, missing binaries, and secrets."""
+    console = make_console()
+    if as_json and as_sarif:
+        console.print("[bold red][ERROR][/bold red] Choose either --json or --sarif, not both.")
+        raise typer.Exit(code=2)
+
+    root = path.resolve()
+    try:
+        config = load_config(root, config_file, required=False)
+        threshold: Severity | None = (
+            Severity.LOW if strict else parse_severity_or_none(fail_on, "--fail-on")
+        )
+    except ConfigError as exc:
+        console.print(f"[bold red][ERROR][/bold red] {exc}")
+        raise typer.Exit(code=2) from exc
+
+    report = run_mcp_audit(
+        root,
+        config,
+        explicit_files=files,
+        extra_sensitive_terms=list(sensitive or []),
+        check_commands=not no_commands,
+    )
+    if not report.scanned_files and not report.errors:
+        if as_sarif:
+            sys.stdout.write(render_sarif_json(report))
+        elif as_json:
+            render_audit_report(report, as_json=True)
+        else:
+            console.print(
+                "[dim][OK][/dim] No MCP configuration files found in project root "
+                "(pass --file to check a specific path)."
+            )
+        return
+
+    if as_sarif:
+        sys.stdout.write(render_sarif_json(report))
+    else:
+        render_audit_report(report, as_json=as_json)
+
+    if report.exceeds_threshold(threshold):
+        raise typer.Exit(code=1)
 
 
 @hook_app.command("install")
