@@ -6,8 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from agentsync_guard.config import AppConfig, ConfigError, TargetConfig, load_config
-from agentsync_guard.rules import sync_rules
+from agentsync_guard.config import (
+    CURSOR_MDC_FRONTMATTER,
+    AppConfig,
+    ConfigError,
+    TargetConfig,
+    load_config,
+)
+from agentsync_guard.rules import inspect_status, strip_managed_and_frontmatter, sync_rules
 from agentsync_guard.templates import DEFAULT_CONFIG_YAML
 
 
@@ -125,3 +131,42 @@ def test_sync_rejects_path_traversal(tmp_path: Path) -> None:
     )
     with pytest.raises(ConfigError, match="escapes the project root"):
         sync_rules(tmp_path, config)
+
+
+def test_cursor_mdc_frontmatter_preserved_and_drift_checked(tmp_path: Path) -> None:
+    (tmp_path / ".agents").mkdir(parents=True)
+    (tmp_path / ".agents" / "rules.md").write_text("# Shared Rules\n", encoding="utf-8")
+    config = AppConfig(
+        source=".agents/rules.md",
+        targets=[
+            TargetConfig(
+                name="cursor-mdc",
+                path=".cursor/rules/agentsync.mdc",
+                frontmatter=CURSOR_MDC_FRONTMATTER,
+            ),
+            TargetConfig(name="windsurf", path=".windsurfrules"),
+        ],
+    )
+    sync_rules(tmp_path, config)
+    mdc = tmp_path / ".cursor" / "rules" / "agentsync.mdc"
+    text = mdc.read_text(encoding="utf-8")
+    assert text.startswith("---\ndescription:")
+    assert "alwaysApply: true" in text
+    assert "<!-- agentsync-guard:managed" in text
+
+    statuses = {item.name: item.status for item in inspect_status(tmp_path, config)}
+    assert statuses == {"cursor-mdc": "in-sync", "windsurf": "in-sync"}
+
+    # Update source -> outdated
+    (tmp_path / ".agents" / "rules.md").write_text("# Shared Rules v2\n", encoding="utf-8")
+    # Manually alter windsurf -> modified
+    (tmp_path / ".windsurfrules").write_text(
+        (tmp_path / ".windsurfrules").read_text(encoding="utf-8") + "\n- manual\n",
+        encoding="utf-8",
+    )
+    statuses_after = {item.name: item.status for item in inspect_status(tmp_path, config)}
+    assert statuses_after == {"cursor-mdc": "outdated", "windsurf": "modified"}
+
+    # Importing back strips frontmatter and managed marker cleanly.
+    imported = strip_managed_and_frontmatter(text)
+    assert imported == "# Shared Rules\n"

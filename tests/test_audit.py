@@ -184,3 +184,69 @@ def test_audit_allowed_email_and_path(tmp_path: Path) -> None:
     )
     report = run_audit(tmp_path, config)
     assert report.verdict == "PASS"
+
+
+def test_audit_new_secret_patterns_and_inline_ignore(tmp_path: Path) -> None:
+    (tmp_path / ".gitignore").write_text(
+        ".env\n*.key\n*.pem\ncredentials.json\ntoken.json\nauth.json\n.codex/\n",
+        encoding="utf-8",
+    )
+    fake_gitlab = "glpat-" + "AbCdEfGhIjKlMnOpQrSt12"
+    fake_pypi = "pypi-" + "AgEIcHlwaS5vcmcCJD1234567890"
+    fake_npm = "npm_" + "1234567890AbCdEfGhIjKl"
+    fake_stripe = "sk_" + "live_" + "1234567890AbCdEfGhIjKl"
+    fake_sendgrid = "SG." + "a" * 22 + "." + "b" * 22
+    ignored_tok = "ghp_" + "X" * 28
+
+    (tmp_path / "AGENTS.md").write_text(
+        "\n".join(
+            [
+                f"GL={fake_gitlab}",
+                f"PYPI={fake_pypi}",
+                f"NPM={fake_npm}",
+                f"STRIPE={fake_stripe}",
+                f"SG={fake_sendgrid}",
+                f"DEMO={ignored_tok}  # agentsync-guard:ignore",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    config = load_config(tmp_path, required=False)
+    report = run_audit(tmp_path, config, scan_all=False)
+    rules = {item.rule for item in report.findings}
+    assert "gitlab-token" in rules
+    assert "pypi-token" in rules
+    assert "npm-token" in rules
+    assert "stripe-live-key" in rules
+    assert "sendgrid-api-key" in rules
+    assert "github-token" not in rules
+    serialized = str(report.to_dict())
+    for raw in (fake_gitlab, fake_pypi, fake_npm, fake_stripe, fake_sendgrid, ignored_tok):
+        assert raw not in serialized
+
+
+def test_audit_max_commits_limits_history_scan(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-b", "main")
+    (tmp_path / ".gitignore").write_text(
+        ".env\n*.key\n*.pem\ncredentials.json\ntoken.json\nauth.json\n.codex/\n",
+        encoding="utf-8",
+    )
+    doc = tmp_path / "notes.md"
+    old_secret = "glpat-" + "OldSecretToken1234567890"
+    doc.write_text(f"old={old_secret}\n", encoding="utf-8")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "c1")
+
+    doc.write_text("clean now\n", encoding="utf-8")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "c2")
+
+    config = load_config(tmp_path, required=False)
+    limited = run_audit(tmp_path, config, scan_all=True, max_commits=1)
+    assert limited.scanned_commits == 1
+    assert limited.verdict == "PASS"
+
+    full = run_audit(tmp_path, config, scan_all=True)
+    assert full.scanned_commits == 2
+    assert full.verdict == "FAIL"

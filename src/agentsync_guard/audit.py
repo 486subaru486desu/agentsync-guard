@@ -37,10 +37,15 @@ _COMMON_AI_RULE_FILES = (
     "AGENTS.md",
     "GEMINI.md",
     "CLAUDE.md",
+    "OPENCODE.md",
+    "opencode.json",
     ".cursorrules",
+    ".clinerules",
     ".github/copilot-instructions.md",
     ".windsurfrules",
 )
+
+_INLINE_IGNORE_MARKER = "agentsync-guard:ignore"
 
 _DEFAULT_GITIGNORE_CHECKS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (".env", (".env", ".env.*", "*.env")),
@@ -144,6 +149,26 @@ _SECRET_RULES: tuple[_SecretRule, ...] = (
     _SecretRule(
         name="huggingface-token",
         pattern=re.compile(r"\bhf_[A-Za-z0-9]{20,}\b"),
+    ),
+    _SecretRule(
+        name="gitlab-token",
+        pattern=re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b"),
+    ),
+    _SecretRule(
+        name="pypi-token",
+        pattern=re.compile(r"\bpypi-[A-Za-z0-9_-]{20,}\b"),
+    ),
+    _SecretRule(
+        name="npm-token",
+        pattern=re.compile(r"\bnpm_[A-Za-z0-9]{20,}\b"),
+    ),
+    _SecretRule(
+        name="stripe-live-key",
+        pattern=re.compile(r"\b(?:sk|rk)_live_[0-9A-Za-z]{20,}\b"),
+    ),
+    _SecretRule(
+        name="sendgrid-api-key",
+        pattern=re.compile(r"\bSG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\b"),
     ),
     _SecretRule(
         name="private-key-header",
@@ -309,6 +334,11 @@ def _collect_files_to_scan(root: Path, config: AppConfig, scan_all: bool) -> lis
     return filtered
 
 
+def _has_inline_ignore(line_text: str) -> bool:
+    """Return True when a line carries the explicit ``agentsync-guard:ignore`` comment."""
+    return _INLINE_IGNORE_MARKER in line_text.lower()
+
+
 def _scan_line(
     line_text: str,
     *,
@@ -320,6 +350,8 @@ def _scan_line(
     commit: str | None = None,
     line_number: int | None = None,
 ) -> list[Finding]:
+    if _has_inline_ignore(line_text):
+        return []
     findings: list[Finding] = []
 
     for rule in _SECRET_RULES:
@@ -566,8 +598,11 @@ def run_audit(
     scan_history: bool | None = None,
     check_gitignore: bool | None = None,
     extra_sensitive_terms: list[str] | None = None,
+    max_commits: int | None = None,
 ) -> AuditReport:
     """Run privacy and public-readiness checks on files, git history, and .gitignore."""
+    if max_commits is not None and max_commits <= 0:
+        raise ConfigError("--max-commits must be a positive integer.")
     root_resolved = root.resolve()
     use_git = git_available()
     in_git_repo = use_git and is_git_repo(root_resolved)
@@ -623,9 +658,9 @@ def run_audit(
             _check_gitignore(root_resolved, config.audit.extra_gitignore_patterns, tracked_files)
         )
 
-    # 3. Scan full git history (author/committer emails + added lines).
+    # 3. Scan git history (author/committer emails + added lines).
     if in_git_repo and should_scan_history:
-        commits = get_commit_metadata(root_resolved)
+        commits = get_commit_metadata(root_resolved, max_commits=max_commits)
         report.scanned_commits = len(commits)
 
         email_hits: dict[str, list[str]] = defaultdict(list)
@@ -655,7 +690,7 @@ def run_audit(
                 )
             )
 
-        for added in iter_added_lines(root_resolved):
+        for added in iter_added_lines(root_resolved, max_commits=max_commits):
             if _matches_ignore(added.file_path, config.audit.ignore_paths):
                 continue
             skip_custom_for_file = config_rel is not None and added.file_path == config_rel

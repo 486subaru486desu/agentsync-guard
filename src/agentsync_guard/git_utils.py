@@ -101,6 +101,18 @@ def get_repo_root(root: Path) -> Path | None:
     return Path(text) if text else None
 
 
+def get_hooks_dir(root: Path) -> Path | None:
+    """Return the effective Git hooks directory (respecting ``core.hooksPath`` and worktrees)."""
+    proc = _run_git(root, ["rev-parse", "--git-path", "hooks"])
+    if proc is None or proc.returncode != 0:
+        return None
+    raw = proc.stdout.strip()
+    if not raw:
+        return None
+    candidate = Path(raw)
+    return candidate if candidate.is_absolute() else (root / candidate).resolve()
+
+
 def list_tracked_files(root: Path) -> list[str]:
     """Return tracked file paths relative to ``root`` using forward slashes."""
     proc = _run_git(root, ["ls-files", "-z"])
@@ -109,15 +121,18 @@ def list_tracked_files(root: Path) -> list[str]:
     return [item.replace("\\", "/") for item in proc.stdout.split("\x00") if item]
 
 
-def get_commit_metadata(root: Path) -> list[CommitMeta]:
-    """Read author and committer metadata for all commits reachable from any ref."""
+def get_commit_metadata(root: Path, *, max_commits: int | None = None) -> list[CommitMeta]:
+    """Read author and committer metadata for commits reachable from any ref."""
     if not has_commits(root):
         return []
     fmt = (
         f"{_FMT_RECORD_SEP}%H{_FMT_FIELD_SEP}%h{_FMT_FIELD_SEP}"
         f"%an{_FMT_FIELD_SEP}%ae{_FMT_FIELD_SEP}%cn{_FMT_FIELD_SEP}%ce"
     )
-    proc = _run_git(root, ["log", "--all", f"--format={fmt}"])
+    args = ["log", "--all", f"--format={fmt}"]
+    if max_commits is not None:
+        args.extend(["-n", str(max_commits)])
+    proc = _run_git(root, args)
     if proc is None or proc.returncode != 0:
         return []
 
@@ -151,8 +166,8 @@ def _clean_diff_path(raw_path: str) -> str:
     return path.replace("\\", "/")
 
 
-def iter_added_lines(root: Path) -> list[AddedLine]:
-    """Extract added lines from all commits' patches across refs.
+def iter_added_lines(root: Path, *, max_commits: int | None = None) -> list[AddedLine]:
+    """Extract added lines from commit patches across refs.
 
     Binary diffs are skipped. Uses ``--no-ext-diff`` and ``--no-color`` for stability.
     """
@@ -160,18 +175,18 @@ def iter_added_lines(root: Path) -> list[AddedLine]:
         return []
 
     marker = f"AGENTSYNC_COMMIT{_FMT_FIELD_SEP}%H{_FMT_FIELD_SEP}%h"
-    proc = _run_git(
-        root,
-        [
-            "log",
-            "--all",
-            "--no-color",
-            "--no-ext-diff",
-            "-p",
-            "-U0",
-            f"--format={marker}",
-        ],
-    )
+    args = [
+        "log",
+        "--all",
+        "--no-color",
+        "--no-ext-diff",
+        "-p",
+        "-U0",
+        f"--format={marker}",
+    ]
+    if max_commits is not None:
+        args.extend(["-n", str(max_commits)])
+    proc = _run_git(root, args)
     if proc is None or proc.returncode != 0:
         return []
 
