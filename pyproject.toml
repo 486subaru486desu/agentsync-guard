@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agentsync-guard"
-version = "0.7.0"
+version = "0.7.1"
 description = "Sync AI coding assistant rules across Codex, Gemini CLI, Claude Code, Cursor, Copilot, and Windsurf with built-in privacy auditing."
 readme = "README.md"
 license = { text = "MIT" }

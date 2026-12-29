@@ -5,6 +5,7 @@
 Sync AI coding assistant rules across **Codex**, **Gemini CLI**, **Claude Code**, **Cursor**, **GitHub Copilot**, **Windsurf**, **Cline**, **OpenCode**, **Roo Code**, and **Aider** — with built-in privacy auditing and local MCP config checks.
 
 [![CI](https://github.com/486subaru486desu/agentsync-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/486subaru486desu/agentsync-guard/actions/workflows/ci.yml)
+[![privacy guard](assets/privacy-badge.svg)](https://github.com/486subaru486desu/agentsync-guard)
 [![Release](https://img.shields.io/github/v/release/486subaru486desu/agentsync-guard)](https://github.com/486subaru486desu/agentsync-guard/releases)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -69,10 +70,10 @@ Requires **Python 3.10+** and `git` (optional, required for Git history checks a
 
 ```bash
 # Quick install from GitHub with uv (recommended)
-uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.0
+uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.1
 
 # Or with pipx
-pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.0
+pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.1
 
 # Or editable install for development
 git clone https://github.com/486subaru486desu/agentsync-guard.git
@@ -212,7 +213,7 @@ Existing custom `pre-commit` hooks are never overwritten or deleted unless you p
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: 486subaru486desu/agentsync-guard@v0.7.0
+- uses: 486subaru486desu/agentsync-guard@v0.7.1
   with:
     mode: both        # audit | status | both
     args: --all --strict
