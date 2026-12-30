@@ -703,6 +703,27 @@ def audit(
 
 
 @app.command()
+def web(
+    path: Annotated[Path, typer.Argument(help="Initialized project directory.")] = Path("."),
+    port: Annotated[
+        int, typer.Option("--port", min=0, max=65535, help="Loopback port (0 selects a free port).")
+    ] = 0,
+    no_open: Annotated[
+        bool, typer.Option("--no-open", help="Print the URL without opening it.")
+    ] = False,
+    demo: Annotated[bool, typer.Option("--demo", help="Use a temporary sample workspace.")] = False,
+) -> None:
+    """Open the local web dashboard for editing, reviewing and syncing rules."""
+    from agentsync_guard.web import serve
+
+    try:
+        serve(path.resolve(), port=port, open_browser=not no_open, demo=demo)
+    except (ConfigError, OSError) as exc:
+        typer.echo(f"[ERROR] {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+
+
+@app.command()
 def doctor(
     path: Annotated[
         Path,
