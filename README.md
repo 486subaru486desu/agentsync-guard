@@ -31,6 +31,28 @@ Developers who switch between AI coding tools end up maintaining near-identical 
 6. **`hook`** — Install, inspect, or remove a managed Git `pre-commit` hook (defaults to fast `--staged` mode).
 7. **`mcp-audit`** — Validate project MCP JSON configs for syntax errors, missing binaries on `PATH`, hardcoded secrets, and local paths.
 8. **`doctor`** — One-command workspace health dashboard across Git email, rule sync, hook status, privacy audit, and MCP configs.
+9. **`web`** — Edit shared rules, select tools, review per-file diffs and inspect privacy findings in a local browser.
+
+## Local web dashboard
+
+![Rule editor and sync targets in the local dashboard](assets/dashboard.png)
+
+The dashboard is available in the development checkout. The pinned v0.7.1 release predates it. After the editable install below, try a temporary project or open a project that already has `agentsync.yaml` and a source file.
+
+```bash
+# Discard the demo files on exit
+agentsync-guard web --demo
+
+# Open a project, or supply its directory as an argument
+agentsync-guard web
+agentsync-guard web ./my-project --port 8765 --no-open
+```
+
+1. Edit the Markdown. **Save rules** previews a source-only change. **Preview sync** includes the draft and the selected enabled targets. Checkboxes apply to this batch and leave the YAML configuration alone.
+2. Switch between files in the diff, then confirm. Conflicts, stale previews, blocking findings and incomplete checks prevent writes. The dashboard always blocks high-severity findings, even if the CLI threshold is disabled. Each file is replaced individually.
+3. Open **Privacy audit** to inspect the on-disk rule scan. **Scan all files** also checks project text files and follows the configured Git history setting. The dashboard lists up to 200 findings and omits matched values.
+
+The server listens on `127.0.0.1` and uses a fresh local access link on each launch. Keep the full URL private. Press Ctrl+C in the terminal to stop the server. The interface bundles its assets and needs no Node.js installation. For sources over 512,000 UTF-8 bytes or a file diff over 200,000 characters, use the CLI.
 
 ## Built-in Presets
 

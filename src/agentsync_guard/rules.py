@@ -245,7 +245,12 @@ def make_unified_diff(old_text: str, new_text: str, display_path: str) -> str:
         fromfile=f"a/{normalized_path}",
         tofile=f"b/{normalized_path}",
     )
-    return "".join(diff)
+    # Keep deletion and insertion on separate lines in the interactive preview,
+    # including when an editor left the last line unterminated.
+    return "".join(
+        line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+        for line in diff
+    )
 
 
 def _select_targets(config: AppConfig, only_targets: list[str] | None) -> set[str] | None:
@@ -304,14 +309,14 @@ def _plan_targets(
     only_targets: list[str] | None,
     *,
     include_diff: bool,
+    source_body: str | None = None,
 ) -> list[_TargetPlan]:
     """Read and validate the whole selection before writing any file."""
     selected = _select_targets(config, only_targets)
     source = resolve_safe_relative_path(root, config.source, "source")
     includes: dict[Path, str] = {}
-    expanded = _expand_includes(
-        root, _load_source_body(root, config), seen={source}, inputs=includes
-    )
+    body = _load_source_body(root, config) if source_body is None else source_body
+    expanded = _expand_includes(root, body, seen={source}, inputs=includes)
     protected = {source, *includes}
     if config.config_path:
         protected.add(config.config_path.resolve())
@@ -409,6 +414,20 @@ def sync_rules(
     if abort_on_conflict and force:
         raise ConfigError("Choose either --abort-on-conflict or --force.")
     plans = _plan_targets(root, config, only_targets, include_diff=include_diff)
+    return _apply_plans(
+        plans, dry_run=dry_run, force=force, abort_on_conflict=abort_on_conflict, check=check
+    )
+
+
+def _apply_plans(
+    plans: list[_TargetPlan],
+    *,
+    dry_run: bool = False,
+    force: bool = False,
+    abort_on_conflict: bool = True,
+    check: RuleCheck | None = None,
+) -> list[SyncResult]:
+    """Apply a reviewed batch, preserving the final concurrent edit check."""
     if check is not None:
         check({p.path: p.rendered for p in plans if p.path is not None})
 
