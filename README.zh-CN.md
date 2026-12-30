@@ -36,17 +36,17 @@
 
 ![规则工作台与同步目标](assets/dashboard.zh-CN.png)
 
-面板已加入开发分支，下面固定版本的 v0.7.1 尚未包含。可在本仓库的开发副本中直接体验。
+[安装 v0.8.0](#安装) 后，可以先用临时项目体验面板，也可以打开已初始化的项目。
 
 ```bash
 # 在临时项目中试用，退出后自动清理
-uv run --no-project --with . agentsync-guard web --demo
+agentsync-guard web --demo
 
 # 打开已初始化的项目
-uv run --no-project --with . agentsync-guard web ./my-project
+agentsync-guard web ./my-project
 ```
 
-安装开发版后，在已有 `agentsync.yaml` 和公共规则文件的项目目录运行 `agentsync-guard web`。新项目先运行 `agentsync-guard init`。如需指定端口并手动打开浏览器，可用 `agentsync-guard web --port 8765 --no-open`。
+在已有 `agentsync.yaml` 和公共规则文件的项目目录运行 `agentsync-guard web`。新项目先运行 `agentsync-guard init`。如需指定端口并手动打开浏览器，可用 `agentsync-guard web --port 8765 --no-open`。
 
 1. 在左侧编辑 Markdown。**保存规则**只预览并保存公共源文件。勾选右侧工具后点**预览同步**，可把草稿与所选目标一起更新。勾选只影响本次操作，不改写 YAML。
 2. 在预览窗口切换文件，检查增删内容后再确认。遇到冲突、预览过期、达到阻断级别的风险或检查未完成，面板会停止写入。即使关闭了命令行阻断阈值，面板仍会拦截高风险内容。文件逐个替换，磁盘错误可能导致部分文件已更新。
@@ -60,10 +60,10 @@ uv run --no-project --with . agentsync-guard web ./my-project
 
 ```bash
 # 使用 uv（推荐）
-uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.1
+uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.8.0
 
 # 或使用 pipx
-pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.1
+pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.8.0
 ```
 
 ## 快速上手
@@ -104,8 +104,6 @@ agentsync-guard sanitize --all -s old-handle --apply
 
 ## 同步冲突与自动化
 
-以下功能已加入开发分支，安装示例中固定的 v0.7.1 尚未包含这些更新。
-
 ```bash
 # 只同步 Codex 和 Claude，任一文件冲突就都先不写
 agentsync-guard sync -t codex -t claude --abort-on-conflict
@@ -142,7 +140,7 @@ agentsync-guard status --json
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: 486subaru486desu/agentsync-guard@v0.7.1
+- uses: 486subaru486desu/agentsync-guard@v0.8.0
   with:
     mode: both
     args: --all --strict
