@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `sync --abort-on-conflict` and `watch --abort-on-conflict` to skip a batch when a selected target conflicts.
+- `status --json` for machine-readable drift counts and per-target states without rule text.
+
+### Changed
+- Validate all selected outputs before writing, expand shared includes once per batch, and replace each file through a temporary sibling.
+- Guard `pull` against divergent managed sources, flattened directives and target-specific overlays. Use `pull --force` to explicitly replace the full source.
+
+### Fixed
+- Audit proposed sync, watch and pull content before displaying diffs or writing. Follow nested project includes in the default rule scan and watcher.
+- Refresh a stale checksum after a plain pull when the rest of the target already matches.
+- Keep rule errors in the doctor report and avoid re-reading ignore patterns for every line of Git history.
+
 ## [0.7.1] - 2026-12-29
 
 ### Added

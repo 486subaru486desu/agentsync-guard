@@ -20,6 +20,7 @@ from agentsync_guard.git_utils import (
     list_tracked_files,
 )
 from agentsync_guard.models import AuditReport, Finding, Severity
+from agentsync_guard.rules import discover_includes
 
 MAX_FILE_BYTES = 1_000_000
 
@@ -333,6 +334,8 @@ def _collect_files_to_scan(root: Path, config: AppConfig, scan_all: bool) -> lis
                 continue
             candidates.add(rel.as_posix())
     else:
+        for included in discover_includes(root_resolved, config):
+            candidates.add(included.relative_to(root_resolved).as_posix())
         for rel_candidate in (config.source, *(t.path for t in config.targets)):
             try:
                 resolved = resolve_safe_relative_path(root, rel_candidate, "scan path")
@@ -647,6 +650,7 @@ def run_audit(
     extra_sensitive_terms: list[str] | None = None,
     max_commits: int | None = None,
     baseline_fingerprints: set[str] | None = None,
+    proposed_rules: dict[Path, str] | None = None,
 ) -> AuditReport:
     """Run privacy and public-readiness checks on files, git history, and .gitignore."""
     if max_commits is not None and max_commits <= 0:
@@ -699,6 +703,22 @@ def run_audit(
                 )
             )
 
+    # Check the exact text destined for each tool, even if an input was
+    # excluded from the workspace scan or changed since it was rendered.
+    for path, text in (proposed_rules or {}).items():
+        rel_path = path.relative_to(root_resolved).as_posix()
+        for line_num, line_text in enumerate(text.splitlines(), start=1):
+            findings.extend(
+                _scan_line(
+                    line_text,
+                    source="rendered",
+                    location=f"proposed {rel_path}:{line_num}",
+                    sensitive_terms=sensitive_terms,
+                    allowed_paths=config.audit.allowed_paths,
+                    line_number=line_num,
+                )
+            )
+
     # 2. Check .gitignore and tracked sensitive filenames.
     tracked_files = list_tracked_files(root_resolved) if in_git_repo else []
     if should_check_gitignore:
@@ -738,11 +758,9 @@ def run_audit(
                 )
             )
 
+        ignore_patterns = [*config.audit.ignore_paths, *_load_guardignore_patterns(root_resolved)]
         for added in iter_added_lines(root_resolved, max_commits=max_commits):
-            if _matches_ignore(
-                added.file_path,
-                [*config.audit.ignore_paths, *_load_guardignore_patterns(root_resolved)],
-            ):
+            if _matches_ignore(added.file_path, ignore_patterns):
                 continue
             skip_custom_for_file = config_rel is not None and added.file_path == config_rel
             loc_line = f":{added.line}" if added.line is not None else ""

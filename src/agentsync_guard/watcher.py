@@ -8,10 +8,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 from agentsync_guard.config import AppConfig, ConfigError, resolve_safe_relative_path
+from agentsync_guard.rules import discover_includes
 
 
 def _collect_watched_files(root: Path, config: AppConfig) -> list[Path]:
-    paths: set[Path] = set()
+    paths = discover_includes(root, config)
     if config.config_path is not None and config.config_path.is_file():
         paths.add(config.config_path.resolve())
     try:
@@ -33,8 +34,9 @@ def _collect_watched_files(root: Path, config: AppConfig) -> list[Path]:
     rules_dir = root / ".agents" / "rules.d"
     if rules_dir.is_dir():
         for item in rules_dir.rglob("*.md"):
-            if item.is_file():
-                paths.add(item.resolve())
+            resolved = item.resolve()
+            if resolved.is_relative_to(root) and resolved.is_file():
+                paths.add(resolved)
     return sorted(paths)
 
 

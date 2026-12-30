@@ -141,6 +141,7 @@ def run_doctor(
     config = None
     try:
         config = load_config(root_resolved, config_file, required=True)
+        statuses = inspect_status(root_resolved, config, include_diff=False)
     except ConfigError as exc:
         if "No agentsync.yaml found" in str(exc):
             report.checks.append(
@@ -155,15 +156,14 @@ def run_doctor(
         else:
             report.checks.append(
                 DoctorCheck(
-                    area="rules-config",
+                    area="rules-config" if config is None else "rules-sync",
                     status="FAIL",
                     summary=str(exc),
-                    hint="Fix agentsync.yaml syntax or schema errors.",
+                    hint="Check agentsync.yaml, source rules and target paths.",
                 )
             )
             return report
     else:
-        statuses = inspect_status(root_resolved, config)
         drifted = [item for item in statuses if item.status not in ("in-sync", "skipped")]
         if not drifted:
             report.checks.append(
