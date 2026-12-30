@@ -112,12 +112,16 @@ agentsync-guard sync --dry-run
 # Run pre-sync privacy check and generate all enabled target files
 agentsync-guard sync
 
+# Hold back every selected file when one conflicts (development branch)
+agentsync-guard sync --abort-on-conflict
+
 # Auto-sync rules on save (with pre-sync privacy check)
 agentsync-guard watch
 
 # Read-only drift check (exit code 1 if any target is outdated, missing, or modified)
 agentsync-guard status
 agentsync-guard status --show-diff
+agentsync-guard status --json
 
 # Bidirectional sync: pull edits from AGENTS.md back into .agents/rules.md
 agentsync-guard pull codex --dry-run
@@ -125,7 +129,14 @@ agentsync-guard pull codex
 agentsync-guard sync
 ```
 
-If an existing target file was written manually or modified after the last sync, `agentsync-guard` reports `[CONFLICT]` and leaves it untouched unless you pass `--force`.
+#### Handling conflicts and automation
+
+The following changes are available in the development checkout. The pinned v0.7.1 release above predates them.
+
+- **Keep tools together.** By default, `sync` skips files with local edits and updates the others. Use `sync --abort-on-conflict` or `watch --abort-on-conflict` to skip the entire selected batch on a conflict. For example, `sync -t codex -t claude --abort-on-conflict` checks those two targets for conflicts. This option is incompatible with `--force`. Each file is replaced individually, so a later disk error can still leave earlier writes in place.
+- **Protect the shared source.** `pull` reports a conflict if the shared rules have diverged from the managed target's last sync, if pulling would flatten includes or conditional blocks, or if the target has a custom header or extra file. Inspect `pull codex --dry-run` and merge edits into the relevant source file. Use `pull codex --force` only to replace the whole source. An unmanaged input has no recorded checksum for detecting divergence.
+- **Check drift in CI.** `status --json` returns a `drifted` boolean, a `summary` of counts by state and a `targets` list with each name, path and state. Exit codes are 0 for clean, 1 for drift and 2 for errors. JSON excludes rule bodies and cannot be combined with `--show-diff`.
+- **Follow nested rules.** The default audit and watcher follow project-relative `@include` files, including paths outside `.agents/`. Before writing or previewing changes, `sync`, `watch` and `pull` also check the proposed text. Excluding an input from workspace scanning does not exempt the rendered output. `--force` preserves the privacy check.
 
 ### 3. Run a pre-publish privacy audit (standalone or with config)
 
@@ -176,6 +187,9 @@ agentsync-guard hook install            # Fast --staged check on every commit
 agentsync-guard hook install --all      # All repository text files
 agentsync-guard hook status
 agentsync-guard hook uninstall
+```
+
+Existing custom `pre-commit` hooks are preserved unless you pass `--force`.
 
 ### 5. Validate project MCP configuration files
 
@@ -183,6 +197,7 @@ agentsync-guard hook uninstall
 agentsync-guard mcp-audit
 agentsync-guard mcp-audit --file .cursor/mcp.json --strict
 agentsync-guard mcp-audit --json
+```
 
 ### 6. Run the unified workspace doctor
 
@@ -193,10 +208,6 @@ agentsync-guard doctor
 agentsync-guard doctor --all --strict
 agentsync-guard doctor --json
 ```
-```
-```
-
-Existing custom `pre-commit` hooks are never overwritten or deleted unless you pass `--force`.
 
 ## Secret & Privacy Checks
 

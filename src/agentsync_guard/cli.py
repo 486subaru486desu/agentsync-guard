@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Annotated
 
@@ -20,6 +22,7 @@ from agentsync_guard.config import (
     BUILTIN_PRESETS,
     DEFAULT_CONFIG_NAME,
     DEFAULT_ENABLED_PRESETS,
+    AppConfig,
     ConfigError,
     load_config,
     parse_severity_or_none,
@@ -32,6 +35,7 @@ from agentsync_guard.mcp_audit import run_mcp_audit
 from agentsync_guard.models import Severity
 from agentsync_guard.reporter import make_console, render_audit_report, render_sync_results
 from agentsync_guard.rules import (
+    RuleCheck,
     inspect_status,
     pull_rules_from_target,
     strip_managed_and_frontmatter,
@@ -264,21 +268,82 @@ def status(
         bool,
         typer.Option("--show-diff", help="Print unified diffs for out-of-sync files."),
     ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Print target states as JSON without rule contents."),
+    ] = False,
 ) -> None:
     """Inspect drift across generated rule files without modifying anything."""
     console = make_console()
     root = path.resolve()
     try:
         config = load_config(root, config_file, required=True)
-        results = inspect_status(root, config, only_targets=targets)
+        if as_json and show_diff:
+            raise ConfigError("Choose either --json or --show-diff.")
+        results = inspect_status(root, config, only_targets=targets, include_diff=show_diff)
     except ConfigError as exc:
-        console.print(f"[bold red][ERROR][/bold red] {exc}")
+        if as_json:
+            # A YAML parser error can quote a private line from the configuration.
+            error = "Choose either --json or --show-diff." if show_diff else (
+                "Unable to inspect rules. Run status without --json for details."
+            )
+            typer.echo(json.dumps({"error": error}))
+        else:
+            console.print(f"[bold red][ERROR][/bold red] {exc}")
         raise typer.Exit(code=2) from exc
 
-    render_sync_results(results, show_diff=show_diff)
     drifted = any(item.status not in ("in-sync", "skipped") for item in results)
+    if as_json:
+        report = {
+            "drifted": drifted,
+            "summary": Counter(item.status for item in results),
+            "targets": [
+                {"name": item.name, "path": item.path, "status": item.status}
+                for item in results
+            ],
+        }
+        typer.echo(json.dumps(report, indent=2))
+    else:
+        render_sync_results(results, show_diff=show_diff)
     if drifted:
         raise typer.Exit(code=1)
+
+
+def _privacy_gate(
+    root: Path,
+    config: AppConfig,
+    operation: str,
+    threshold: Severity | None,
+    extra_terms: list[str] | None = None,
+) -> RuleCheck:
+    """Check the workspace and the rendered text before displaying diffs or writing."""
+
+    def check(proposed: dict[Path, str]) -> None:
+        report = run_audit(
+            root,
+            config,
+            scan_history=None if operation == "sync" else False,
+            check_gitignore=False if operation == "pull" else None,
+            extra_sensitive_terms=extra_terms,
+            proposed_rules=proposed,
+        )
+        console = make_console()
+        if report.exceeds_threshold(threshold):
+            console.print(
+                f"[bold red][BLOCKED][/bold red] Pre-{operation} privacy audit stopped "
+                "the update. Fix the issues below and try again."
+            )
+            render_audit_report(report, as_json=False)
+            raise typer.Exit(code=1)
+        if report.findings and operation == "sync":
+            console.print(
+                f"[yellow][WARN][/yellow] Pre-sync audit reported {len(report.findings)} "
+                f"non-blocking finding(s) (High: {report.high_count}, "
+                f"Medium: {report.medium_count}, Low: {report.low_count}). "
+                "Run agentsync-guard audit for details."
+            )
+
+    return check
 
 
 @app.command()
@@ -298,6 +363,10 @@ def pull(
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help="Preview diff without updating source rules."),
+    ] = False,
+    force: Annotated[
+        bool,
+        typer.Option("--force", "-f", help="Replace divergent or modular shared rules."),
     ] = False,
     no_audit: Annotated[
         bool,
@@ -337,33 +406,26 @@ def pull(
         console.print(f"[bold red][ERROR][/bold red] {exc}")
         raise typer.Exit(code=2) from exc
 
-    if not no_audit:
-        report = run_audit(
+    try:
+        result = pull_rules_from_target(
             root,
             config,
-            scan_all=False,
-            scan_history=False,
-            check_gitignore=False,
-            extra_sensitive_terms=extra_terms,
+            target,
+            dry_run=dry_run,
+            force=force,
+            check=None if no_audit else _privacy_gate(root, config, "pull", threshold, extra_terms),
         )
-        if report.exceeds_threshold(threshold):
-            console.print(
-                f"[bold red][BLOCKED][/bold red] Pre-pull privacy audit found issue(s) at or "
-                f"above '{threshold.value if threshold else 'none'}' severity."
-            )
-            render_audit_report(report, as_json=False)
-            console.print(
-                "\nPull aborted. Fix the issues above (or pass --no-audit to override explicitly)."
-            )
-            raise typer.Exit(code=1)
-
-    try:
-        result = pull_rules_from_target(root, config, target, dry_run=dry_run)
     except ConfigError as exc:
         console.print(f"[bold red][ERROR][/bold red] {exc}")
         raise typer.Exit(code=2) from exc
 
     render_sync_results([result], show_diff=dry_run or show_diff)
+    if result.status == "conflict":
+        console.print(
+            "\n[bold red][CONFLICT][/bold red] Source preserved. Review with --dry-run. "
+            "Use --force only to replace the complete source."
+        )
+        raise typer.Exit(code=1)
     if result.status == "pulled":
         console.print("\nNext step: run `agentsync-guard sync` to propagate updates to all tools.")
 
@@ -394,6 +456,10 @@ def sync(
         list[str] | None,
         typer.Option("--target", "-t", help="Sync only selected target(s). Repeatable."),
     ] = None,
+    abort_on_conflict: Annotated[
+        bool,
+        typer.Option("--abort-on-conflict", help="Skip all writes if any selected file conflicts."),
+    ] = False,
     no_audit: Annotated[
         bool,
         typer.Option("--no-audit", help="Skip the pre-sync privacy audit."),
@@ -439,31 +505,6 @@ def sync(
         console.print(f"[bold red][ERROR][/bold red] {exc}")
         raise typer.Exit(code=2) from exc
 
-    if not no_audit:
-        report = run_audit(
-            root,
-            config,
-            scan_all=False,
-            extra_sensitive_terms=extra_terms,
-        )
-        if report.exceeds_threshold(threshold):
-            console.print(
-                f"[bold red][BLOCKED][/bold red] Pre-sync privacy audit found issue(s) at or above "
-                f"'{threshold.value if threshold else 'none'}' severity."
-            )
-            render_audit_report(report, as_json=False)
-            console.print(
-                "\nSync aborted. Fix the issues above (or pass --no-audit to override explicitly)."
-            )
-            raise typer.Exit(code=1)
-        if report.findings:
-            console.print(
-                f"[yellow][WARN][/yellow] Pre-sync audit reported {len(report.findings)} "
-                f"non-blocking finding(s) (High: {report.high_count}, "
-                f"Medium: {report.medium_count}, Low: {report.low_count}). "
-                "Run `agentsync-guard audit` for details."
-            )
-
     try:
         results = sync_rules(
             root,
@@ -471,6 +512,9 @@ def sync(
             dry_run=dry_run,
             force=force,
             only_targets=targets,
+            abort_on_conflict=abort_on_conflict,
+            include_diff=dry_run or show_diff,
+            check=None if no_audit else _privacy_gate(root, config, "sync", threshold, extra_terms),
         )
     except ConfigError as exc:
         console.print(f"[bold red][ERROR][/bold red] {exc}")
@@ -480,9 +524,10 @@ def sync(
 
     has_conflicts = any(item.status == "conflict" for item in results)
     if has_conflicts:
+        note = "No files written." if abort_on_conflict or dry_run else "Local edits preserved."
         console.print(
-            "\n[bold red][CONFLICT][/bold red] One or more target files were skipped to preserve "
-            "local edits. Review the diff above or pass --force."
+            f"\n[bold red][CONFLICT][/bold red] {note} Review with --dry-run "
+            "or pass --force to overwrite."
         )
         raise typer.Exit(code=1)
 
@@ -734,32 +779,40 @@ def watch(
         bool,
         typer.Option("--force", "-f", help="Overwrite unmanaged or manually edited target files."),
     ] = False,
+    abort_on_conflict: Annotated[
+        bool,
+        typer.Option("--abort-on-conflict", help="Skip a sync cycle if any target conflicts."),
+    ] = False,
 ) -> None:
     """Watch rule source files and auto-run privacy-gated sync when they change."""
     console = make_console()
     root = path.resolve()
     try:
+        if abort_on_conflict and force:
+            raise ConfigError("Choose either --abort-on-conflict or --force.")
         load_config(root, config_file, required=True)
     except ConfigError as exc:
         console.print(f"[bold red][ERROR][/bold red] {exc}")
         raise typer.Exit(code=2) from exc
 
-    def _load() -> object:
+    def _load() -> AppConfig:
         return load_config(root, config_file, required=True)
 
-    def _on_change(cfg, changed_files: list[str]) -> None:
+    def _on_change(cfg: AppConfig, changed_files: list[str]) -> None:
         console.print(f"\n[cyan][CHANGE][/cyan] Detected edits in: {', '.join(changed_files)}")
-        if not no_audit:
-            report = run_audit(root, cfg, scan_all=False, scan_history=False)
-            if report.exceeds_threshold(cfg.audit.block_sync_on):
-                console.print(
-                    "[bold red][BLOCKED][/bold red] Privacy check stopped auto-sync. "
-                    "Fix the issues below and save again."
-                )
-                render_audit_report(report, as_json=False)
-                return
+        check = None if no_audit else _privacy_gate(root, cfg, "watch", cfg.audit.block_sync_on)
         try:
-            results = sync_rules(root, cfg, force=force)
+            results = sync_rules(
+                root,
+                cfg,
+                force=force,
+                check=check,
+                include_diff=False,
+                abort_on_conflict=abort_on_conflict,
+            )
+        except typer.Exit:
+            # A blocked save must not stop the watcher.
+            return
         except ConfigError as exc:
             console.print(f"[bold red][ERROR][/bold red] {exc}")
             return

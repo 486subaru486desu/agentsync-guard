@@ -46,8 +46,8 @@ pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.1
 ## 快速上手
 
 ```bash
-# 1. 初始化或从已有规则迁移
-agentsync-guard init --from AGENTS.md --all-presets
+# 1. 初始化新项目。已有 AGENTS.md 的项目可用 init --from AGENTS.md
+agentsync-guard init --all-presets
 
 # 2. 预览 diff、同步或开启保存即同步监听（默认带前置隐私安检）
 agentsync-guard sync --dry-run
@@ -78,6 +78,26 @@ agentsync-guard sanitize --all -s old-handle --apply
 ```
 
 ![agentsync-guard doctor dashboard](assets/doctor.svg)
+
+## 同步冲突与自动化
+
+以下功能已加入开发分支，安装示例中固定的 v0.7.1 尚未包含这些更新。
+
+```bash
+# 只同步 Codex 和 Claude，任一文件冲突就都先不写
+agentsync-guard sync -t codex -t claude --abort-on-conflict
+
+# 自动监听时也能按批次检查冲突
+agentsync-guard watch --abort-on-conflict
+
+# 输出机器可读的状态报告
+agentsync-guard status --json
+```
+
+- **整批检查**。默认仍会跳过有冲突的文件并更新其他目标。`--abort-on-conflict` 与 `--force` 互斥。程序会先检查所有选中的目标，再逐个替换文件。若写入途中磁盘出错，已完成的文件不会自动回滚。
+- **反向同步**。如果公共源与上次同步时的校验值不一致，源文件含引用或条件块，或目标带有专属文件头、附加文件，`pull` 会提示冲突。先用 `pull codex --dry-run` 查看差异，再把改动合并到对应源文件。确实要整份替换时才使用 `pull codex --force`。未托管的输入没有历史校验值，无法判断两端是否都改过。
+- **状态报告**。`status --json` 返回是否存在差异（`drifted`）、各状态数量（`summary`）和目标名称、路径、状态（`targets`）。退出码 0 表示一致，1 表示存在差异，2 表示参数或配置有误。JSON 省略规则正文，不能同时使用 `--show-diff`。
+- **隐私检查**。默认审计和监听会跟踪项目内嵌套的 `@include`，包括 `.agents/` 之外的文件。`sync`、`watch` 和 `pull` 还会检查准备写入或预览的内容。即使输入文件被工作区扫描排除，输出内容仍需通过检查。`--force` 保留隐私检查。
 
 ## 模块化拆分与按工具条件段落
 
