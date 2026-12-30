@@ -37,7 +37,7 @@ Developers who switch between AI coding tools end up maintaining near-identical 
 
 ![Rule editor and sync targets in the local dashboard](assets/dashboard.png)
 
-The dashboard is available in the development checkout. The pinned v0.7.1 release predates it. After the editable install below, try a temporary project or open a project that already has `agentsync.yaml` and a source file.
+After [installing v0.8.0](#installation), try a temporary project or open a project that already has `agentsync.yaml` and a source file.
 
 ```bash
 # Discard the demo files on exit
@@ -92,10 +92,10 @@ Requires **Python 3.10+** and `git` (optional, required for Git history checks a
 
 ```bash
 # Quick install from GitHub with uv (recommended)
-uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.1
+uv tool install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.8.0
 
 # Or with pipx
-pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.7.1
+pipx install git+https://github.com/486subaru486desu/agentsync-guard.git@v0.8.0
 
 # Or editable install for development
 git clone https://github.com/486subaru486desu/agentsync-guard.git
@@ -134,7 +134,7 @@ agentsync-guard sync --dry-run
 # Run pre-sync privacy check and generate all enabled target files
 agentsync-guard sync
 
-# Hold back every selected file when one conflicts (development branch)
+# Hold back every selected file when one conflicts
 agentsync-guard sync --abort-on-conflict
 
 # Auto-sync rules on save (with pre-sync privacy check)
@@ -152,8 +152,6 @@ agentsync-guard sync
 ```
 
 #### Handling conflicts and automation
-
-The following changes are available in the development checkout. The pinned v0.7.1 release above predates them.
 
 - **Keep tools together.** By default, `sync` skips files with local edits and updates the others. Use `sync --abort-on-conflict` or `watch --abort-on-conflict` to skip the entire selected batch on a conflict. For example, `sync -t codex -t claude --abort-on-conflict` checks those two targets for conflicts. This option is incompatible with `--force`. Each file is replaced individually, so a later disk error can still leave earlier writes in place.
 - **Protect the shared source.** `pull` reports a conflict if the shared rules have diverged from the managed target's last sync, if pulling would flatten includes or conditional blocks, or if the target has a custom header or extra file. Inspect `pull codex --dry-run` and merge edits into the relevant source file. Use `pull codex --force` only to replace the whole source. An unmanaged input has no recorded checksum for detecting divergence.
@@ -246,7 +244,7 @@ agentsync-guard doctor --json
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: 486subaru486desu/agentsync-guard@v0.7.1
+- uses: 486subaru486desu/agentsync-guard@v0.8.0
   with:
     mode: both        # audit | status | both
     args: --all --strict

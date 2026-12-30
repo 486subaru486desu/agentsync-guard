@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-30
 
 ### Added
 - Local `web` dashboard with a bilingual editor, light and dark themes, target selection, per-file diff review, privacy checks, and an isolated `--demo` workspace.
@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `status --json` for machine-readable drift counts and per-target states without rule text.
 
 ### Changed
+- Include the Chinese README, documentation images and the action metadata used by the tests in the source distribution.
 - Validate all selected outputs before writing, expand shared includes once per batch, and replace each file through a temporary sibling.
 - Guard `pull` against divergent managed sources, flattened directives and target-specific overlays. Use `pull --force` to explicitly replace the full source.
 
